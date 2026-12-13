@@ -10,11 +10,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Test every supported Python. A missing-import bug that only shows
+        # up on some versions would otherwise slip through.
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt pytest
       - run: python -m pytest -q
 
@@ -29,7 +35,10 @@ jobs:
       - name: Start the isolated sandbox
         run: docker compose -f sandbox/docker-compose.sandbox.yml up -d --build
       - name: Run an authorized scan through the router
-        run: python tool_router/router.py | grep -q "Nmap scan report"
+        run: |
+          python tool_router/router.py > router-output.txt
+          cat router-output.txt
+          grep -q "Nmap scan report" router-output.txt
       - name: Tear down the sandbox
         if: always()
         run: docker compose -f sandbox/docker-compose.sandbox.yml down --volumes

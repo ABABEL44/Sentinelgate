@@ -7,6 +7,8 @@ it shells out to the isolated `toolrunner` sandbox container via
 runs. This split keeps Nmap execution physically confined to a container
 with no route to the internet or host network (see docker-compose.sandbox.yml).
 """
+from __future__ import annotations
+
 import subprocess
 from typing import TYPE_CHECKING
 
