@@ -281,3 +281,47 @@ def test_expired_pending_request_is_not_executed(monkeypatch):
     )
     assert status == 200
     assert body["decision"] == "expired"
+
+
+def raw_post(path, body, content_type, host=None):
+    connection = HTTPConnection("127.0.0.1", 8081, timeout=3)
+    headers = {"Content-Type": content_type}
+    if host is not None:
+        headers["Host"] = host
+
+    connection.request("POST", path, body=body, headers=headers)
+    response = connection.getresponse()
+    raw = response.read()
+    connection.close()
+
+    return response.status, json.loads(raw)
+
+
+CHAT_BODY = json.dumps(
+    {"user": "analyst_jane", "role": "analyst", "message": "hello"}
+)
+
+
+def test_post_requires_json_content_type():
+    # A web page can send "text/plain" cross-site without a CORS preflight.
+    status, body = raw_post("/chat", CHAT_BODY, "text/plain")
+
+    assert status == 400
+    assert "application/json" in body["error"]
+
+
+def test_post_with_json_content_type_still_works():
+    status, body = raw_post("/chat", CHAT_BODY, "application/json")
+
+    assert status == 200
+    assert "message" in body
+
+
+def test_foreign_host_header_is_rejected():
+    # DNS-rebinding protection: only this machine's own names are served.
+    status, body = raw_post(
+        "/chat", CHAT_BODY, "application/json", host="evil.example:8081"
+    )
+
+    assert status == 403
+    assert body["error"] == "forbidden_host"

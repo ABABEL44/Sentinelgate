@@ -53,3 +53,25 @@ def test_audit_chain_detects_tampering(tmp_path):
 
     assert valid is False
     assert "tampering" in message.lower()
+
+
+def test_concurrent_appends_keep_the_chain_valid(tmp_path):
+    """The API serves requests on several threads at once."""
+    import threading
+
+    logger = AuditLogger(tmp_path / "audit.log")
+
+    def worker():
+        for i in range(15):
+            logger.append({"event": "policy_decision", "i": i})
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    valid, message = logger.verify()
+
+    assert valid is True, message
+    assert len((tmp_path / "audit.log").read_text().splitlines()) == 8 * 15

@@ -1,7 +1,14 @@
+import os
+import tempfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
+
+# Keep test runs out of the real audit log. This must be set before the
+# application modules are imported, because they read it at import time.
+os.environ["AUDIT_LOG_PATH"] = str(Path(tempfile.mkdtemp()) / "audit.log")
 
 import api.server as server
 

@@ -131,8 +131,10 @@ class IntentParser:
         if ipv4:
             return ipv4.group(0)
 
+        # Match the whole dotted name, so "lab-webapp.internal.test" is not
+        # cut short to "lab-webapp.internal".
         hostname = re.search(
-            r"\b[a-zA-Z0-9.-]+\.(?:com|net|org|local|internal)\b",
+            r"\b(?:[a-zA-Z0-9-]+\.)+(?:com|net|org|local|internal|test)\b",
             text,
         )
 
@@ -179,19 +181,24 @@ class IntentParser:
         The parser only recognizes known flags.
         """
 
+        # "-p" is deliberately not here: the port is passed separately and
+        # the sandbox adapter adds "-p <port>" itself.
         known_flags = [
             "-sV",
             "-sC",
             "-O",
             "-A",
             "-Pn",
-            "-p",
         ]
+
+        # Compare whole words only, so ordinary text such as "-safe" or
+        # "re-assess" is never mistaken for an Nmap flag.
+        words = {word.strip(".,;:!?()[]\"'") for word in normalized.split()}
 
         flags: list[str] = []
 
         for flag in known_flags:
-            if flag.lower() in normalized:
+            if flag.lower() in words:
                 flags.append(flag)
 
         return flags

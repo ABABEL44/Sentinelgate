@@ -37,3 +37,29 @@ def test_parser_does_not_execute_commands():
     # Parsing produces data only.
     # It must never execute the requested tool.
     assert result.tool == "nmap"
+
+
+def test_full_internal_test_hostname_is_extracted():
+    # This is the exact hostname that policy.yaml puts in scope.
+    result = IntentParser().parse(
+        "scan lab-webapp.internal.test port 8080"
+    )
+
+    assert result.target == "lab-webapp.internal.test"
+    assert result.ports == [8080]
+
+
+def test_ordinary_words_are_not_mistaken_for_flags():
+    result = IntentParser().parse(
+        "scan 10.50.0.12 port 8080 and re-assess it, a -safe test"
+    )
+
+    assert result.flags == []
+
+
+def test_explicit_flags_are_still_recognised():
+    result = IntentParser().parse(
+        "scan 10.50.0.12 port 8080 with -sV and -sC."
+    )
+
+    assert result.flags == ["-sV", "-sC"]

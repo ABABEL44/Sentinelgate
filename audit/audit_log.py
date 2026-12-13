@@ -13,14 +13,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:  # POSIX only; used to serialize writers across processes as well.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
 
-DEFAULT_LOG_PATH = (
-    Path(__file__).resolve().parent.parent / "logs" / "audit.log"
+
+# AUDIT_LOG_PATH lets tests (or a deployment) keep the log somewhere else.
+DEFAULT_LOG_PATH = Path(
+    os.environ.get("AUDIT_LOG_PATH")
+    or Path(__file__).resolve().parent.parent / "logs" / "audit.log"
 )
+
+# The API is a ThreadingHTTPServer, so several requests can append at once.
+# Reading the last hash and writing the next record must be one atomic step,
+# otherwise two records share a previous_hash and the chain forks.
+_APPEND_LOCK = threading.Lock()
 
 
 class AuditLogger:
@@ -68,30 +82,37 @@ class AuditLogger:
         ).encode("utf-8")
 
     def append(self, event: dict[str, Any]) -> dict[str, Any]:
-        previous_hash = self._last_hash()
+        with _APPEND_LOCK:
+            with self.log_path.open("a", encoding="utf-8") as f:
+                if fcntl is not None:
+                    # Also serialize against other processes. The lock is
+                    # released when the file is closed below.
+                    fcntl.flock(f, fcntl.LOCK_EX)
 
-        record = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "previous_hash": previous_hash,
-            **event,
-        }
+                previous_hash = self._last_hash()
 
-        # Hash everything except entry_hash itself.
-        digest = hashlib.sha256(
-            self._canonical_json(record)
-        ).hexdigest()
+                record = {
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "previous_hash": previous_hash,
+                    **event,
+                }
 
-        record["entry_hash"] = digest
+                # Hash everything except entry_hash itself.
+                digest = hashlib.sha256(
+                    self._canonical_json(record)
+                ).hexdigest()
 
-        with self.log_path.open("a", encoding="utf-8") as f:
-            f.write(
-                json.dumps(
-                    record,
-                    sort_keys=True,
-                    ensure_ascii=False,
+                record["entry_hash"] = digest
+
+                f.write(
+                    json.dumps(
+                        record,
+                        sort_keys=True,
+                        ensure_ascii=False,
+                    )
+                    + "\n"
                 )
-                + "\n"
-            )
+                f.flush()
 
         return record
 

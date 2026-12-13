@@ -53,9 +53,32 @@ body{font:16px system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 1
 <script>const chat=document.querySelector('#chat'),form=document.querySelector('#form'),message=document.querySelector('#message');
 form.addEventListener('submit',async e=>{e.preventDefault();const text=message.value.trim();if(!text)return;chat.innerHTML+=`\\n\\n<span class=\"user\">You: ${text.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</span>`;message.value='';const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:document.querySelector('#user').value,role:document.querySelector('#role').value,message:text})});const d=await r.json();chat.innerHTML+=`\\n<span class=\"assistant\">Assistant: ${d.message||d.error}</span>`+(d.decision?`\\nPolicy: ${d.decision} — ${d.reason||''}`:'');chat.scrollTop=chat.scrollHeight;});</script></body></html>"""
 
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
 class APIHandler(BaseHTTPRequestHandler):
 
+    def _host_allowed(self) -> bool:
+        """Reject requests whose Host header is not this machine.
+
+        Stops DNS-rebinding, where a web page tricks the browser into
+        talking to this local API under an attacker-controlled name.
+        """
+        raw = (self.headers.get("Host") or "").strip().lower()
+        if raw.startswith("["):  # IPv6 literal such as [::1]:8081
+            host = raw.split("]")[0] + "]"
+        else:
+            host = raw.rsplit(":", 1)[0] if ":" in raw else raw
+        return host in ALLOWED_HOSTS
+
     def _read_json(self) -> dict:
+        # Requiring a JSON content type forces browsers to send a CORS
+        # preflight for cross-site requests, which this server never
+        # answers. Without this, any web page could POST "text/plain"
+        # requests to http://127.0.0.1:8081 without asking permission.
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("Content-Type must be application/json")
+
         content_length = int(
             self.headers.get("Content-Length", "0")
         )
@@ -137,6 +160,10 @@ class APIHandler(BaseHTTPRequestHandler):
         return user, role, message
 
     def do_POST(self) -> None:
+        if not self._host_allowed():
+            self._send_json(403, {"error": "forbidden_host"})
+            return
+
         try:
             data = self._read_json()
         except (ValueError, json.JSONDecodeError) as exc:
@@ -294,6 +321,10 @@ class APIHandler(BaseHTTPRequestHandler):
         )
 
     def do_GET(self) -> None:
+        if not self._host_allowed():
+            self._send_json(403, {"error": "forbidden_host"})
+            return
+
         if self.path == "/":
             self._send_html(CHAT_PAGE.encode("utf-8"))
             return
