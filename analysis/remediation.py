@@ -115,6 +115,23 @@ def plan_for_finding(finding: dict[str, Any], n: int) -> dict[str, Any] | None:
             ["Make sure you can log in as another account with sudo BEFORE reloading SSH."],
         )
 
+    if kind in ("add_security_header", "hide_server_banner", "harden_cookies", "disable_directory_listing"):
+        header = hint.get("header", "")
+        values = {"content-security-policy": "default-src 'self'", "x-frame-options": "DENY",
+                  "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}
+        manual = {
+            "add_security_header": [f"Add the response header '{header}: {values.get(header, '<value>')}' in your web server or app.",
+                                    "nginx: add_header NAME VALUE always;   Flask: set it in an after_request function."],
+            "hide_server_banner": ["nginx: server_tokens off;   Apache: ServerTokens Prod and ServerSignature Off."],
+            "harden_cookies": ["Set HttpOnly and SameSite=Lax (or Strict) on session cookies; add Secure once HTTPS is used."],
+            "disable_directory_listing": ["nginx: autoindex off;   Apache: Options -Indexes."],
+        }[kind]
+        if kind == "add_security_header" and header not in values:
+            return None
+        return _action(aid, f"Web hardening: {finding.get('title', '')[:80]}", fid, "low",
+                       finding.get("detail", ""), [], [],
+                       "Run the web check again and confirm this finding is gone.", manual)
+
     if kind == "enable_bruteforce_protection":
         return _action(
             aid, "Add brute-force protection", fid, "medium", finding.get("detail", ""), [], [],

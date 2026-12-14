@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import contextvars
+import json
+import os
 import sys
+import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -16,19 +19,22 @@ for path in (ROOT, ROOT / "policy"):
 
 from audit.audit_log import AuditLogger
 from policy_engine import PolicyEngine, ToolRequest, Verdict
-from tool_router.adapters import nmap_adapter
+from tool_router.adapters import nmap_adapter, web_check_adapter
+from analysis import web_findings
 from tool_router import native
 from tool_router.artifacts import STORE as ARTIFACT_STORE
 from tool_router.attestation import DockerSandboxAttestor, SandboxAttestationError
 from tool_router.sanitizer import sanitize_tool_output
 
-ADAPTERS = {"nmap": nmap_adapter.execute, "nmap_aggressive": nmap_adapter.execute}
+ADAPTERS = {"nmap": nmap_adapter.execute, "nmap_aggressive": nmap_adapter.execute,
+            "web_check": web_check_adapter.execute}
 AUDIT = AuditLogger()
 
 # Per-call context (engine, approver, id of the result that was saved). A
 # ContextVar keeps ``_execute(request)`` a one-argument function.
 _CTX: contextvars.ContextVar[dict | None] = contextvars.ContextVar("router_ctx", default=None)
 SCAN_TOOLS = native.SCAN_TOOLS
+NETWORK_RESULT_TOOLS = native.SCAN_TOOLS + ("web_check",)
 MAX_SAVED_SCAN_CHARS = 200_000
 
 
@@ -40,15 +46,48 @@ class PendingRequest:
 
 
 class ApprovalQueue:
-    """In-memory queue for requests awaiting human approval."""
+    """Queue of requests awaiting human approval.
 
-    def __init__(self) -> None:
+    Pass ``path`` to keep pending requests on disk so a restart does not lose
+    them. Expiry is still enforced from ``created_at`` when someone approves.
+    """
+
+    def __init__(self, path: str | Path | None = None) -> None:
         self._pending: dict[str, PendingRequest] = {}
+        self._path = Path(path) if path else None
+        self._lock = threading.Lock()
+        self._load()
+
+    def _load(self) -> None:
+        if not self._path or not self._path.exists():
+            return
+        try:
+            rows = json.loads(self._path.read_text(encoding="utf-8"))
+            for row in rows:
+                request = ToolRequest(**row["request"])
+                self._pending[row["request_id"]] = PendingRequest(
+                    row["request_id"], request, row["created_at"])
+        except (OSError, ValueError, TypeError, KeyError):
+            self._pending = {}  # unreadable file: fail closed, nothing is approvable
+
+    def _save(self) -> None:
+        if not self._path:
+            return
+        rows = [{"request_id": p.request_id, "created_at": p.created_at,
+                 "request": asdict(p.request)} for p in self._pending.values()]
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self._path.with_suffix(".tmp")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            json.dump(rows, handle)
+        os.replace(temp, self._path)
 
     def enqueue(self, request_id: str, request: ToolRequest, created_at: str) -> None:
-        if request_id in self._pending:
-            raise ValueError("request_id is already pending")
-        self._pending[request_id] = PendingRequest(request_id, request, created_at)
+        with self._lock:
+            if request_id in self._pending:
+                raise ValueError("request_id is already pending")
+            self._pending[request_id] = PendingRequest(request_id, request, created_at)
+            self._save()
 
     def pending(self) -> dict[str, PendingRequest]:
         return dict(self._pending)
@@ -57,7 +96,11 @@ class ApprovalQueue:
         return self._pending.get(request_id)
 
     def remove(self, request_id: str) -> PendingRequest | None:
-        return self._pending.pop(request_id, None)
+        with self._lock:
+            item = self._pending.pop(request_id, None)
+            if item is not None:
+                self._save()
+            return item
 
 
 def _audit(event: str, request_id: str, request: ToolRequest, decision: str,
@@ -101,10 +144,20 @@ def _execute(request: ToolRequest) -> str:
         return f"ERROR: no adapter registered for '{request.tool}'"
     try:
         raw = adapter(request)
-        if request.tool in SCAN_TOOLS and not raw.startswith("ERROR:"):
+        if request.tool in NETWORK_RESULT_TOOLS and not raw.startswith("ERROR:"):
             try:
-                _save(request, {"host": request.target_host, "port": request.target_port},
-                      f"Nmap scan of {request.target_host}:{request.target_port}",
+                target = {"host": request.target_host, "port": request.target_port}
+                if request.tool == "web_check":
+                    parsed = web_findings.parse(raw)
+                    if parsed is None:
+                        return "ERROR: web check returned unreadable output"
+                    data = {"scanner": "web_check", "output": raw[:MAX_SAVED_SCAN_CHARS],
+                            "findings": web_findings.findings_from_web(parsed)}
+                    _save(request, target, f"Web check of {request.target_host}:{request.target_port}", data)
+                    return sanitize_tool_output(
+                        f"Web check of {request.target_host}:{request.target_port}: {len(data['findings'])} finding(s).\n"
+                        + "\n".join(f"  [{f['severity'].upper()}] {f['id']} {f['title']}" for f in data["findings"][:8]))
+                _save(request, target, f"Nmap scan of {request.target_host}:{request.target_port}",
                       {"scanner": "nmap", "output": raw[:MAX_SAVED_SCAN_CHARS]})
             except Exception as exc:  # saving is best effort for scans
                 return sanitize_tool_output(raw) + f"\n(note: result could not be saved: {exc})"
@@ -123,7 +176,7 @@ def _derived_scope_problem(request: ToolRequest, engine: PolicyEngine) -> str | 
         except Exception as exc:
             return f"Result {str(artifact_id)[:8]} cannot be used: {exc}"
         target = record.get("target") or {}
-        if record["tool"] in SCAN_TOOLS:
+        if record["tool"] in NETWORK_RESULT_TOOLS:
             ok, why = engine.check_target_scope(target.get("host", ""), target.get("port"))
             if not ok:
                 return f"Target of result {artifact_id[:8]} is no longer in scope: {why}"
@@ -192,6 +245,12 @@ def approve_request(request_id: str, approver_user: str, approver_role: str,
         return {"request_id": request_id, "decision": "denied", "reason": f"Role '{approver_role}' is not authorized to approve high-risk requests"}
 
     request = pending.request
+    # Separation of duties: nobody approves their own high-risk request.
+    if approver_user == request.user and os.environ.get("ALLOW_SELF_APPROVAL") != "1":
+        reason = "Approvers cannot approve their own requests"
+        _audit("approval_refused", request_id, request, "denied", reason, engine.policy.get("policy_version"),
+               approver=approver_user)
+        return {"request_id": request_id, "decision": "denied", "reason": reason}
     if _is_expired(pending, engine):
         queue.remove(request_id)
         reason = "Approval request expired before it was approved"

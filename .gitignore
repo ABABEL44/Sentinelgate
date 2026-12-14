@@ -18,3 +18,8 @@ evidence/*
 artifacts/
 reports/
 approved_changes/
+
+# Local accounts, saved approvals and generated CVE data stay on your machine
+data/users.json
+data/approvals.json
+data/cve_nvd.json

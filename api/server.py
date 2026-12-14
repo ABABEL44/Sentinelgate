@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +24,7 @@ sys.path.insert(0, str(ROOT / "tool_router"))
 
 from policy_engine import PolicyEngine, ToolRequest
 from router import ApprovalQueue, handle_request
+from api.auth import AuthError, Sessions, UserStore, parse_cookie
 import router as router_module
 from tool_router import workflows
 from tool_router.artifacts import ArtifactError
@@ -34,7 +36,11 @@ ENGINE = PolicyEngine(
     ROOT / "policy" / "policy.schema.json",
 )
 
-QUEUE = ApprovalQueue()
+QUEUE = ApprovalQueue(
+    path=os.environ.get("APPROVALS_PATH") or ROOT / "data" / "approvals.json"
+)
+USERS = UserStore()
+SESSIONS = Sessions()
 PROVIDER: ChatProvider = build_provider()
 APPROVERS = {
     "lead_analyst": "lead_analyst",
@@ -65,6 +71,29 @@ class APIHandler(BaseHTTPRequestHandler):
         else:
             host = raw.rsplit(":", 1)[0] if ":" in raw else raw
         return host in ALLOWED_HOSTS
+
+    # -- identity ---------------------------------------------------------
+    # Once at least one account exists, login is required and the role comes
+    # from the account. With no accounts the server runs in open "demo" mode
+    # (user and role are claimed by the client): fine for a local lab only.
+
+    def _session_token(self) -> str | None:
+        return parse_cookie(self.headers.get("Cookie"))
+
+    def _session(self) -> tuple[str, str] | None:
+        return SESSIONS.lookup(self._session_token())
+
+    def _need_login(self) -> bool:
+        """True (and a 401 is sent) when login is required but missing."""
+        if USERS.enabled() and self._session() is None:
+            self._send_json(401, {"error": "login_required"})
+            return True
+        return False
+
+    def _identity(self, data: dict) -> tuple[str, str]:
+        if USERS.enabled():
+            return self._session() or (None, None)  # session may expire between checks
+        return data.get("user"), data.get("role")
 
     def _read_json(self) -> dict:
         # Requiring a JSON content type forces browsers to send a CORS
@@ -155,8 +184,9 @@ class APIHandler(BaseHTTPRequestHandler):
             params=params,
         )
 
-    @staticmethod
-    def _authenticated_approver(data: dict) -> tuple[str, str] | None:
+    def _authenticated_approver(self, data: dict) -> tuple[str, str] | None:
+        if USERS.enabled():  # real accounts: the logged-in person is the approver
+            return self._session()
         user = data.get("approver_user")
         token = data.get("approver_token")
         expected = APPROVER_TOKENS.get(user) if isinstance(user, str) else None
@@ -212,12 +242,44 @@ class APIHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if self.path == "/login":
+            username, password = data.get("username"), data.get("password")
+            key = f"{self.client_address[0]}|{username}"
+            if SESSIONS.throttled(key):
+                self._send_json(429, {"error": "too many failed logins; wait a few minutes"})
+                return
+            role = USERS.verify(username, password) if isinstance(username, str) else None
+            if role is None:
+                SESSIONS.record_failure(key)
+                self._send_json(401, {"error": "wrong username or password"})
+                return
+            token = SESSIONS.create(username, role)
+            body = json.dumps({"user": username, "role": role}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Set-Cookie", f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if self.path == "/logout":
+            SESSIONS.destroy(self._session_token())
+            self._send_json(200, {"ok": True})
+            return
+
+        if self.path in ("/tool-request", "/chat", "/assess", "/verify", "/approve", "/deny"):
+            if self._need_login():
+                return
+
         # ---------------------------------------------------------
         # Tool request
         # ---------------------------------------------------------
 
         if self.path == "/tool-request":
             try:
+                if USERS.enabled():
+                    data = {**data, "user": self._session()[0], "role": self._session()[1]}
                 request = self._tool_request_from(data)
             except (KeyError, TypeError, ValueError) as exc:
                 self._send_json(
@@ -245,6 +307,8 @@ class APIHandler(BaseHTTPRequestHandler):
 
         if self.path == "/chat":
             try:
+                if USERS.enabled():
+                    data = {**data, "user": self._session()[0], "role": self._session()[1]}
                 user, role, message = self._chat_fields(data)
                 reply = PROVIDER.reply(message)
             except (ValueError, TypeError) as exc:
@@ -265,7 +329,7 @@ class APIHandler(BaseHTTPRequestHandler):
 
         if self.path in ("/assess", "/verify"):
             try:
-                user, role = data.get("user"), data.get("role")
+                user, role = self._identity(data)
                 if not (isinstance(user, str) and user.strip() and isinstance(role, str) and role.strip()):
                     raise ValueError("user and role are required")
                 if self.path == "/assess":
@@ -290,7 +354,7 @@ class APIHandler(BaseHTTPRequestHandler):
             approver_user = data.get("approver_user")
             approver_token = data.get("approver_token")
 
-            if not request_id or not approver_user:
+            if not request_id or not (approver_user or USERS.enabled()):
                 self._send_json(
                     400,
                     {
@@ -337,7 +401,7 @@ class APIHandler(BaseHTTPRequestHandler):
             approver_user = data.get("approver_user")
             approver_token = data.get("approver_token")
 
-            if not request_id or not approver_user or not approver_token:
+            if not request_id or not ((approver_user and approver_token) or USERS.enabled()):
                 self._send_json(
                     400,
                     {
@@ -393,6 +457,17 @@ class APIHandler(BaseHTTPRequestHandler):
                             "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
                             % (nonce, nonce))
             return
+
+        if path == "/whoami":
+            session = self._session()
+            self._send_json(200, {"login_required": USERS.enabled(),
+                                  "user": session[0] if session else None,
+                                  "role": session[1] if session else None})
+            return
+
+        if path in ("/evidence", "/artifacts", "/pending") or path.startswith(("/artifacts/", "/reports/")):
+            if self._need_login():
+                return
 
         if path == "/evidence":
             self._send_json(200, {"files": self._evidence_files()})

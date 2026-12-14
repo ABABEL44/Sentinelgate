@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ai import summarizer
 from analysis import alert_triage, cve_matcher, file_triage, log_analyzer, remediation, report
 from analysis.common import number_findings
 from tool_router.artifacts import ArtifactError, ArtifactStore
@@ -133,7 +134,7 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         return NativeResult(text, data, text.splitlines()[0], first)
 
     if tool == "remediation_plan":
-        records = _load(store, ids, ("vuln_assess", "log_analyze", "file_triage", "alert_triage"))
+        records = _load(store, ids, ("vuln_assess", "log_analyze", "file_triage", "alert_triage", "web_check"))
         findings = gather_findings(records)
         plan = remediation.build_plan(findings)
         data = {"plan": plan, "sources": [r["id"] for r in records], "finding_count": len(findings)}
@@ -143,16 +144,20 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         return NativeResult(text, data, text.splitlines()[0])
 
     if tool == "report":
-        records = _load(store, ids, NATIVE_TOOLS[:4] + SCAN_TOOLS[:0] + ("remediation_plan",))
+        records = _load(store, ids, NATIVE_TOOLS[:4] + ("web_check", "remediation_plan"))
         items = [r for r in records if r["tool"] != "remediation_plan"]
         plan = next((r["data"]["plan"] for r in records if r["tool"] == "remediation_plan"), None)
         verification = next((r["data"]["verification"] for r in items if r["data"].get("verification")), None)
         ok, message = ctx["audit"].verify()
         entries = ctx["audit"].log_path.read_text().count("\n") if ctx["audit"].log_path.exists() else 0
+        summary, source = summarizer.summarize(gather_findings(items))
+        if source == "ai":
+            summary = "(AI-written, check against the findings) " + summary
         out = report.build_report(params.get("title") or "Security assessment report", items, plan,
                                   verification, {"valid": ok, "entries": entries, "message": message},
-                                  ctx.get("summary_text"))
-        data = {"markdown": out["markdown"], "html": out["html"], "sources": [r["id"] for r in records]}
+                                  summary)
+        data = {"markdown": out["markdown"], "html": out["html"], "sources": [r["id"] for r in records],
+                "summary_source": source}
         text = f"Report built from {len(records)} result(s). Open it from the result list (HTML and Markdown)."
         return NativeResult(text, data, text)
 

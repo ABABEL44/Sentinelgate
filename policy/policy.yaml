@@ -97,6 +97,12 @@ tools:
     allowed_params: ["path", "year"]
     risk_tier: low
 
+  web_check:             # one safe GET of / and /robots.txt, inside the sandbox
+    enabled: true
+    binary: "python3"    # runs sandbox/web_check.py in the toolrunner container
+    allowed_flags: []
+    risk_tier: low
+
   file_triage:           # hashes, type, entropy, indicators; never executes the file
     enabled: true
     kind: evidence

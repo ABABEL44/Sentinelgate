@@ -43,6 +43,8 @@ jobs:
         run: |
           python -m tool_router.workflows assess 10.50.0.12 8080 | tee workflow-output.txt
           grep -q "audit chain: valid" workflow-output.txt
+          grep -q "web check: allow" workflow-output.txt
+          grep -q "Content-Security-Policy" workflow-output.txt || grep -q "Web check of" workflow-output.txt
           ls reports/
           grep -q "Executive summary" reports/*.md
           grep -q "Limitations" reports/*.html

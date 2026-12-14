@@ -32,6 +32,7 @@ HELP_TEXT = (
     "I can help with:\n"
     "- scan 10.50.0.12 port 8080  (authorized sandbox target only)\n"
     "- assess 10.50.0.12 port 8080  (scan, find CVEs, plan fixes, build a report)\n"
+    "- web check 10.50.0.12 port 8080  (security headers, banners, cookies; one safe request)\n"
     "- analyze samples/auth.log  (find brute force and suspicious logins)\n"
     "- triage file samples/suspicious_demo.sh  (hashes, indicators; never executed)\n"
     "- triage alerts samples/alerts.json  (rank Wazuh alerts)\n"
@@ -60,6 +61,14 @@ class DeterministicProvider:
                 "The policy engine checks the file path before anything is read.",
                 {"tool": intent.tool, "target_host": "", "target_port": None, "flags": [],
                  "params": {"path": intent.path}})
+        if intent.action == "web_check":
+            if intent.target is None or not intent.ports:
+                return ChatReply("Please include one target and one port, for example: "
+                                 "'web check 10.50.0.12 port 8080'.")
+            return ChatReply("I prepared a web check (one safe GET request, run inside the sandbox). "
+                             "The policy engine must authorize it first.",
+                             {"tool": "web_check", "target_host": intent.target,
+                              "target_port": intent.ports[0], "flags": []})
         if intent.action == "assess":
             if intent.target is None or not intent.ports:
                 return ChatReply("Please include one target and one port, for example: "

@@ -51,7 +51,8 @@ DENY                 ALLOW_PENDING_APPROVAL       ALLOW
 | Digital forensics | Analyze SSH `auth.log` and Keycloak JSON logs (brute force, success after failures, spraying, timeline, IOCs); static file triage (hashes, entropy, indicators, never executed) | `log_analyze`, `file_triage` |
 | Threat detection | Rank Wazuh `alerts.json` by level, custom lab rules and MITRE tags | `alert_triage` |
 | Remediation | Fix plans with commands, rollback and verification steps; an approved plan is **exported as a script** that only prints commands until a human sets `DRY_RUN=0` | `remediation_plan`, `remediation_apply` |
-| Reporting | Markdown + HTML report with findings, evidence hashes, IOCs (defanged), timeline, audit status, limitations | `report` |
+| Web checks | One safe GET inside the sandbox: missing security headers, version banners, cookie flags, directory listing, robots.txt | `web_check` |
+| Reporting | Markdown + HTML report with a plain-language summary (optional AI), findings, evidence hashes, IOCs (defanged), timeline, audit status, limitations | `report` |
 
 Try it in the chat page: `assess 10.50.0.12 port 8080`, `analyze samples/auth.log`, `triage file samples/suspicious_demo.sh`, `triage alerts samples/alerts.json`.
 Sample evidence lives in `sample_data/evidence/` (documentation IP ranges only). Put your own files in `evidence/` (git-ignored).
@@ -74,6 +75,23 @@ tests/         ~160 tests: policy, router, API, analysis, workflows, audit, pars
 ```
 
 CLI: `python -m tool_router.workflows assess 10.50.0.12 8080` (needs the sandbox) writes a report to `reports/`.
+
+## Accounts and login
+
+Until you create an account the API runs in **demo mode** (the client claims its own user and role; fine for a local lab only). Create accounts to turn real login on:
+
+```bash
+python -m api.auth add jane analyst
+python -m api.auth add boss lead_analyst
+```
+
+Then the role comes from the account (scrypt-hashed passwords in `data/users.json`, git-ignored), sessions use an HttpOnly SameSite=Strict cookie, repeated wrong passwords are throttled, and nobody can approve their own high-risk request. Pending approvals are saved to `data/approvals.json` so a restart does not lose them.
+
+## More data and tools
+
+- **Bigger CVE database:** `python scripts/import_nvd.py nvd_page.json` (or `--fetch` with internet) writes `data/cve_nvd.json`, which the matcher adds to the curated seed.
+- **Wazuh alerts:** `./scripts/sync_wazuh_alerts.sh <wazuh-container>` copies recent alerts into `evidence/`; then ask `triage alerts wazuh-alerts.json`.
+- **AI summary (off by default):** set `OPENAI_API_KEY` and `AI_SUMMARY=1`. The model only sees a short, IP-masked list of finding titles, and the report marks its text as AI-written.
 
 ## Quick start
 
@@ -114,20 +132,19 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 
 ## Roadmap
 
-- Import the full NVD feed (the bundled CVE list is small and curated)
-- AI-written executive summary of sanitized results (not built; the OpenAI provider only proposes scans)
 - Nikto, sqlmap, Scapy and YARA are disabled in `policy.yaml` until adapters exist
-- Real authentication and persistent approvals
+- Live Wazuh API connection (today: copy alerts with the sync script)
+- Per-tool scoped approvals and a second approver for critical actions
 
 ## Known gaps (by design at this stage)
 
 - The audit log is tamper-evident, not immutable. Copy it to protected or write-once storage for real use.
-- The approval queue is in memory; restarting the API loses pending approvals.
-- Approver identity and token are demo values. The API also trusts the `user` and `role` sent by the client, so real authentication (JWT or mTLS) is required before any deployment beyond a local lab.
+- Login is for a single local server (in-memory sessions, no HTTPS, no MFA). Without any account the API is in demo mode and trusts the client's claimed role. Put it behind HTTPS and a real identity provider before any wider use.
 - Only the Nmap sandbox adapter exists; analysis tools run in-process on files the policy approved.
 - CVE matching uses version banners and a small curated list. Distributions back-port fixes, so every match needs confirmation.
 - File triage is static and heuristic: "no indicators found" does not prove a file is safe.
 - `remediation_apply` never changes a host; it exports a reviewed script for a human to run.
+- `import_nvd.py --fetch` was not tested against the live NVD API (blocked in my build environment); file import is tested with a fixture.
 - Verified by automated tests and GitHub Actions (including the real Docker sandbox). Not yet tested against real production logs.
 
 ## License and use
