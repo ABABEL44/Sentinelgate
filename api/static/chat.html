@@ -2,77 +2,111 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Secure AI Cyber Assistant</title>
 <style nonce="__NONCE__">
-body{font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;background:#101827;color:#e5e7eb}
-h1{color:#7dd3fc;margin-bottom:4px}.note{color:#a5b4fc;margin-top:0}
-#chat{min-height:260px;max-height:55vh;overflow:auto;border:1px solid #334155;padding:12px;background:#0f172a;white-space:pre-wrap;word-break:break-word}
-.user{color:#fbbf24}.assistant{color:#86efac}.out{color:#cbd5e1;font:13px ui-monospace,monospace;margin:4px 0 0 12px;display:block}
-.deny{color:#fca5a5}.ok{color:#86efac}
-form{display:flex;gap:8px;margin-top:12px}input,select,button{padding:9px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#e5e7eb}
-input{flex:1}button{background:#0284c7;color:#fff;cursor:pointer;border:0}button.alt{background:#334155}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}a{color:#7dd3fc}
+:root{--bg:#0b1220;--panel:#111a2e;--line:#243049;--text:#e5e7eb;--mute:#94a3b8;--accent:#38bdf8;--ok:#4ade80;--bad:#f87171;
+--critical:#ef4444;--high:#f97316;--medium:#eab308;--low:#38bdf8;--info:#94a3b8}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:18px;margin:0;color:var(--accent);flex:1}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:0 0 10px}
+.chip{padding:3px 10px;border-radius:99px;border:1px solid var(--line);font-size:12px}.chip.ok{color:var(--ok)}.chip.bad{color:var(--bad)}
+main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1400px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
+#chat{height:340px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word}
+.user{color:#fbbf24}.assistant{color:var(--ok)}.out{display:block;margin:4px 0 0 12px;color:#cbd5e1;font:12px ui-monospace,monospace}.deny{color:var(--bad)}
+form{display:flex;gap:8px;margin-top:10px}input,select,button{padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#16213a;color:var(--text);font:inherit}
+input{flex:1;min-width:0}button{background:#0369a1;border:0;cursor:pointer}button.alt{background:#1e2b47}button:hover{filter:brightness(1.15)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}a{color:var(--accent)}
+.bars{display:grid;grid-template-columns:70px 1fr 28px;gap:6px 8px;align-items:center}.bar{height:14px;border-radius:4px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%}
+.f{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.sev{flex:none;width:64px;text-align:center;border-radius:4px;font-size:11px;font-weight:600;color:#0b1220;padding:2px 0}
+.muted{color:var(--mute)}table{width:100%;border-collapse:collapse}td{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.card#login{max-width:420px;margin:40px auto;flex-direction:column}#approval{margin-top:10px}.tool{display:inline-block;margin:2px;padding:2px 8px;border-radius:6px;background:#16213a;font-size:12px}
 </style></head>
-<body><h1>Secure AI Cyber Assistant</h1>
-<p class="note">The assistant proposes actions. The policy engine and human approval decide whether they run.</p>
-<div class="row" id="demo"><label>User <input id="user" value="analyst_jane" size="14"></label>
-<label>Role <select id="role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></label>
-<span class="note">Demo mode: no accounts exist yet, so any user/role can be claimed. Create accounts with <code>python -m api.auth add NAME ROLE</code>.</span></div>
-<form class="row" id="login" hidden><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><button>Log in</button></form>
-<div class="row" id="me" hidden><span id="who"></span><button type="button" id="logout" class="alt">Log out</button></div>
-<div class="row" id="quick"></div>
-<div id="chat" aria-live="polite"></div>
-<form id="form"><input id="message" autocomplete="off" placeholder="Type a request, or press a button above" required><button>Send</button></form>
-<div class="row" id="approval" hidden>
-  <input id="token" type="password" placeholder="Approver token" autocomplete="off">
-  <button id="approve">Approve as lead_analyst</button><button id="deny" class="alt">Deny</button>
-</div>
-<p class="note">Results: <a href="/artifacts" target="_blank" rel="noopener">saved results (JSON)</a> ·
-<a href="/evidence" target="_blank" rel="noopener">evidence files</a></p>
+<body>
+<header><h1>Secure AI Cyber Assistant</h1>
+<span class="chip" id="audit">audit: …</span><span class="chip" id="mode">mode: …</span>
+<span id="who" class="muted"></span><button type="button" class="alt" id="logout" hidden>Log out</button></header>
+
+<form class="card" id="login" hidden>
+  <h2>Log in</h2><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><button>Log in</button><div id="lerr" class="deny"></div>
+</form>
+
+<main id="app">
+<section>
+  <div class="card"><h2>Assistant</h2>
+    <div class="row" id="demo"><label>User <input id="user" value="analyst_jane" size="12"></label>
+      <label>Role <select id="role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></label>
+      <span class="muted">Demo mode: create accounts with <code>python -m api.auth add NAME ROLE</code></span></div>
+    <div class="row" id="quick"></div>
+    <div id="chat" aria-live="polite"></div>
+    <form id="form"><input id="message" autocomplete="off" placeholder="Type a request, or press a button above" required><button>Send</button></form>
+    <div class="row" id="approval" hidden><input id="token" type="password" placeholder="Approver token" autocomplete="off"><button id="approve">Approve</button><button id="deny" class="alt">Deny</button></div>
+  </div>
+  <div class="card"><h2>Top findings</h2><div id="top" class="muted">Nothing yet. Run an assessment.</div></div>
+</section>
+<section>
+  <div class="card"><h2>Findings by severity</h2><div class="bars" id="bars"></div></div>
+  <div class="card"><h2>Waiting for approval</h2><div id="pending" class="muted">None.</div></div>
+  <div class="card"><h2>Saved results &amp; reports</h2><div id="results" class="muted">None yet.</div></div>
+  <div class="card"><h2>What the assistant may use</h2><div id="tools"></div><p class="muted" id="evi"></p></div>
+</section>
+</main>
 <script nonce="__NONCE__">
-const $=s=>document.querySelector(s),chat=$('#chat');let loginMode=false;
-let pendingId=null;
-function add(cls,text){const d=document.createElement('div');d.className=cls;d.textContent=text;chat.append(d);chat.scrollTop=chat.scrollHeight;return d}
-function out(text){const s=document.createElement('span');s.className='out';s.textContent=text;chat.lastChild.append(s)}
-function link(id,label,href){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=label;a.style.marginRight='12px';chat.lastChild.append(document.createElement('br'),a)}
+const $=s=>document.querySelector(s),chat=$('#chat'),COLORS={critical:'--critical',high:'--high',medium:'--medium',low:'--low',info:'--info'};
+let loginMode=false,pendingId=null;
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
+function add(cls,text){const d=el('div',cls,text);chat.append(d);chat.scrollTop=chat.scrollHeight;return d}
+function out(text){chat.lastChild.append(el('span','out',text))}
+function link(label,href){const a=el('a',null,label);a.href=href;a.target='_blank';a.rel='noopener';a.style.marginRight='12px';chat.lastChild.append(el('br'),a)}
 function show(d){
   const box=add('assistant','Assistant: '+(d.message||d.error||''));
-  if(d.steps){d.steps.forEach(s=>out((s.decision==='deny'?'✗ ':'✓ ')+s.step+' — '+(s.reason||s.decision)))}
-  else if(d.decision){const s=document.createElement('span');s.className='out '+(String(d.decision).startsWith('deny')?'deny':'ok');s.textContent='Policy: '+d.decision+' — '+(d.reason||d.result||'');box.append(s)}
+  if(d.steps)d.steps.forEach(s=>out((s.decision==='deny'?'✗ ':'✓ ')+s.step+' — '+(s.reason||s.decision)));
+  else if(d.decision){box.append(el('span','out '+(String(d.decision).startsWith('deny')?'deny':''),'Policy: '+d.decision+' — '+(d.reason||d.result||'')))}
   if(d.output)out(d.output);
-  if(d.report_id){link(0,'Open report (HTML)','/reports/'+d.report_id+'.html');link(0,'Markdown','/reports/'+d.report_id+'.md')}
-  if(d.artifact_id&&!d.report_id)out('Saved result id: '+d.artifact_id);
-  if(d.approval_required&&d.request_id){pendingId=d.request_id;$('#approval').hidden=false;out('Waiting for approval. Request id: '+d.request_id)}
+  if(d.report_id){link('Open report (HTML)','/reports/'+d.report_id+'.html');link('Markdown','/reports/'+d.report_id+'.md')}
+  if(d.artifact_id&&!d.report_id)out('Saved result: '+d.artifact_id);
+  if(d.approval_required&&d.request_id){pendingId=d.request_id;$('#approval').hidden=false;out('Waiting for approval: '+d.request_id)}
+  refresh();
 }
-async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.status===401&&loginMode){showLogin()}return r.json()}
-async function send(text){
-  add('user','You: '+text);
-  try{show(await post('/chat',{user:$('#user').value,role:$('#role').value,message:text}))}catch(e){add('assistant','Request failed: '+e)}
-}
+async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.status===401&&loginMode)showLogin();return r.json()}
+async function send(text){add('user','You: '+text);try{show(await post('/chat',{user:$('#user').value,role:$('#role').value,message:text}))}catch(e){add('assistant','Request failed: '+e)}}
 $('#form').addEventListener('submit',e=>{e.preventDefault();const t=$('#message').value.trim();if(t){$('#message').value='';send(t)}});
-[['Scan sandbox target','scan 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080'],['Web check','web check 10.50.0.12 port 8080'],
- ['Analyze SSH log','analyze samples/auth.log'],['Analyze Keycloak log','analyze samples/keycloak.log'],
- ['Triage suspicious file','triage file samples/suspicious_demo.sh'],['Triage Wazuh alerts','triage alerts samples/alerts.json'],['Help','help']
-].forEach(([label,text])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>send(text));$('#quick').append(b)});
-async function decide(kind){
-  if(!pendingId)return;
-  const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value||'-'});
-  $('#token').value='';
+[['Scan','scan 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080'],['Web check','web check 10.50.0.12 port 8080'],
+ ['SSH log','analyze samples/auth.log'],['Keycloak log','analyze samples/keycloak.log'],['Suspicious file','triage file samples/suspicious_demo.sh'],
+ ['Wazuh alerts','triage alerts samples/alerts.json'],['Help','help']].forEach(([l,t])=>{const b=el('button',null,l);b.type='button';b.addEventListener('click',()=>send(t));$('#quick').append(b)});
+async function decide(kind){if(!pendingId)return;const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value||'-'});$('#token').value='';
   show({message:'Approval result',decision:d.decision||d.error,reason:d.reason,output:d.output,artifact_id:d.artifact_id});
-  if(d.decision&&d.decision!=='error'||d.error!=='approver authentication failed'){pendingId=null;$('#approval').hidden=true}
+  if(d.decision!=='error'&&d.error!=='approver authentication failed'){pendingId=null;$('#approval').hidden=true}}
+$('#approve').addEventListener('click',()=>decide('approve'));$('#deny').addEventListener('click',()=>decide('deny'));
+
+function renderSummary(s){
+  const a=$('#audit');a.textContent='audit chain: '+(s.audit.valid?'valid':'BROKEN');a.className='chip '+(s.audit.valid?'ok':'bad');
+  const max=Math.max(1,...Object.values(s.totals));clear($('#bars'));
+  Object.entries(s.totals).forEach(([k,v])=>{$('#bars').append(el('span',null,k));const b=el('div','bar'),i=el('i');i.style.width=(v/max*100)+'%';i.style.background='var('+COLORS[k]+')';b.append(i);$('#bars').append(b,el('span','muted',String(v)))});
+  const top=$('#top');clear(top);
+  if(!s.top_findings.length){top.textContent='Nothing yet. Run an assessment.'}
+  s.top_findings.forEach(f=>{const r=el('div','f'),b=el('span','sev',f.severity);b.style.background='var('+COLORS[f.severity]+')';r.append(b,el('span',null,f.title),el('span','muted',f.tool));top.append(r)});
+  const p=$('#pending');clear(p);if(!s.pending.length)p.textContent='None.';
+  s.pending.forEach(x=>{p.append(el('div',null,x.tool+' — requested by '+x.user));const b=el('button','alt','Review');b.type='button';b.addEventListener('click',()=>{pendingId=x.request_id;$('#approval').hidden=false;add('assistant','Selected request '+x.request_id+' for approval.')});p.append(b)});
+  const r=$('#results');clear(r);if(!s.results.length)r.textContent='None yet.';
+  s.results.forEach(x=>{const row=el('div',null,'');row.append(el('span','tool',x.tool),el('span','muted',x.summary.slice(0,90)));
+    if(s.reports.includes(x.id)){[['HTML','html'],['MD','md']].forEach(([l,e])=>{const a=el('a',null,l);a.href='/reports/'+x.id+'.'+e;a.target='_blank';a.rel='noopener';a.style.marginLeft='8px';row.append(a)})}r.append(row)});
+  const t=$('#tools');clear(t);s.tools.forEach(x=>t.append(el('span','tool',x.name+' · '+x.tier)));
 }
-function showLogin(){$('#login').hidden=false;$('#me').hidden=true;$('#form').hidden=true;$('#quick').hidden=true}
+async function refresh(){try{const r=await fetch('/summary');if(r.ok)renderSummary(await r.json())}catch(e){}}
+function showLogin(){$('#login').hidden=false;$('#app').hidden=true;$('#logout').hidden=true}
 async function whoami(){
   const w=await (await fetch('/whoami')).json();loginMode=w.login_required;
+  $('#mode').textContent='mode: '+(loginMode?'login required':'demo');$('#mode').className='chip '+(loginMode?'ok':'bad');
   $('#demo').hidden=loginMode;$('#token').hidden=loginMode;
-  if(!loginMode)return;
-  if(w.user){$('#login').hidden=true;$('#me').hidden=false;$('#form').hidden=false;$('#quick').hidden=false;$('#who').textContent='Logged in as '+w.user+' ('+w.role+')'}
-  else showLogin();
-  $('#approve').textContent='Approve (as '+(w.user||'you')+')';
+  if(loginMode&&!w.user){showLogin();return}
+  $('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=!loginMode;
+  $('#who').textContent=w.user?w.user+' ('+w.role+')':'';$('#approve').textContent=loginMode?'Approve as '+w.user:'Approve as lead_analyst';
+  refresh();
 }
-$('#login').addEventListener('submit',async e=>{e.preventDefault();
-  const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value})});
-  $('#lp').value='';const d=await r.json();if(r.ok){await whoami()}else{add('assistant','Login failed: '+(d.error||r.status))}});
-$('#logout').addEventListener('click',async()=>{await fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await whoami()});
-whoami();
-$('#approve').addEventListener('click',()=>decide('approve'));$('#deny').addEventListener('click',()=>decide('deny'));
-add('assistant','Assistant: Hello! Press a button above or type "help". I only touch authorised lab targets and files inside the evidence folders.');
+$('#login').addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value})});
+  $('#lp').value='';const d=await r.json();$('#lerr').textContent=r.ok?'':(d.error||'Login failed');if(r.ok)whoami()});
+$('#logout').addEventListener('click',async()=>{await fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});whoami()});
+add('assistant','Assistant: Hello! Press a button or type "help". I only touch authorised lab targets and files in the evidence folders.');
+whoami();setInterval(refresh,15000);
 </script></body></html>

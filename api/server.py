@@ -122,6 +122,41 @@ class APIHandler(BaseHTTPRequestHandler):
         return data
 
     @staticmethod
+    def _summary() -> dict:
+        """Everything the dashboard shows, in one call."""
+        store = router_module.ARTIFACT_STORE
+        results = store.list(limit=50)
+        totals = {k: 0 for k in ("critical", "high", "medium", "low", "info")}
+        top: list[dict] = []
+        for item in results:
+            if item["tool"] in ("report", "remediation_plan", "remediation_apply"):
+                continue
+            try:
+                record = store.get(item["id"])
+            except ArtifactError:
+                continue
+            for f in record["data"].get("findings", []):
+                if f.get("severity") in totals:
+                    totals[f["severity"]] += 1
+                    top.append({"severity": f["severity"], "title": f.get("title", "")[:160],
+                                "tool": item["tool"], "result": item["id"]})
+        rank = {k: i for i, k in enumerate(totals)}
+        top.sort(key=lambda f: rank[f["severity"]])
+        ok, message = router_module.AUDIT.verify()
+        tools = [{"name": n, "tier": c.get("risk_tier"), "kind": c.get("kind", "network")}
+                 for n, c in ENGINE.policy.get("tools", {}).items()
+                 if isinstance(c, dict) and c.get("enabled")]
+        return {
+            "totals": totals, "top_findings": top[:12],
+            "results": [{k: r[k] for k in ("id", "tool", "summary", "created_at")} for r in results[:15]],
+            "reports": [r["id"] for r in results if r["tool"] == "report"][:8],
+            "pending": [{"request_id": rid, "tool": p.request.tool, "user": p.request.user, "created_at": p.created_at}
+                        for rid, p in QUEUE.pending().items()],
+            "audit": {"valid": ok, "message": message},
+            "tools": tools,
+        }
+
+    @staticmethod
     def _evidence_files() -> list[dict]:
         """Files the analysis tools may read, as the policy engine sees them."""
         out = []
@@ -465,9 +500,13 @@ class APIHandler(BaseHTTPRequestHandler):
                                   "role": session[1] if session else None})
             return
 
-        if path in ("/evidence", "/artifacts", "/pending") or path.startswith(("/artifacts/", "/reports/")):
+        if path in ("/evidence", "/artifacts", "/pending", "/summary") or path.startswith(("/artifacts/", "/reports/")):
             if self._need_login():
                 return
+
+        if path == "/summary":
+            self._send_json(200, self._summary())
+            return
 
         if path == "/evidence":
             self._send_json(200, {"files": self._evidence_files()})
