@@ -1,0 +1,122 @@
+{
+  "version": "seed-2026-12",
+  "description": "A small hand-curated sample of well-known CVEs that Nmap version detection can reveal. It is NOT a complete vulnerability database. Check each entry on https://nvd.nist.gov before acting, and load more data with scripts/import_nvd.py.",
+  "entries": [
+    {
+      "id": "CVE-2011-2523",
+      "product": "vsftpd",
+      "summary": "vsftpd 2.3.4 was distributed with a backdoor that opens a root shell on port 6200 when a username ending in ':)' is sent.",
+      "cvss": 9.8,
+      "ranges": [{"introduced": "2.3.4", "last_affected": "2.3.4"}],
+      "fixed_in": "2.3.5 or later, from a trusted source",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2011-2523"]
+    },
+    {
+      "id": "CVE-2015-3306",
+      "product": "proftpd",
+      "summary": "The mod_copy module of ProFTPD 1.3.5 lets unauthenticated clients copy files (SITE CPFR/CPTO), which can lead to remote code execution. Only applies when mod_copy is loaded.",
+      "cvss": 9.8,
+      "ranges": [{"introduced": "1.3.5", "fixed": "1.3.5a"}],
+      "fixed_in": "1.3.5a or later (or unload mod_copy)",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2015-3306"]
+    },
+    {
+      "id": "CVE-2017-7494",
+      "product": "samba",
+      "summary": "Samba can load a malicious shared library uploaded to a writable share ('SambaCry'), allowing remote code execution.",
+      "cvss": 9.8,
+      "ranges": [
+        {"introduced": "3.5.0", "fixed": "4.4.14"},
+        {"introduced": "4.5.0", "fixed": "4.5.10"},
+        {"introduced": "4.6.0", "fixed": "4.6.4"}
+      ],
+      "fixed_in": "4.4.14, 4.5.10, 4.6.4 or later in your branch",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2017-7494"]
+    },
+    {
+      "id": "CVE-2021-41773",
+      "product": "apache_http_server",
+      "summary": "A path normalization flaw in Apache HTTP Server 2.4.49 allows path traversal and file disclosure; remote code execution is possible when CGI is enabled.",
+      "cvss": 7.5,
+      "ranges": [{"introduced": "2.4.49", "fixed": "2.4.50"}],
+      "fixed_in": "2.4.51 or later (2.4.50 was an incomplete fix)",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2021-41773"]
+    },
+    {
+      "id": "CVE-2021-42013",
+      "product": "apache_http_server",
+      "summary": "The fix for CVE-2021-41773 in 2.4.50 was incomplete; path traversal and remote code execution (with CGI enabled) remain possible in 2.4.49 and 2.4.50.",
+      "cvss": 9.8,
+      "ranges": [{"introduced": "2.4.49", "fixed": "2.4.51"}],
+      "fixed_in": "2.4.51 or later",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2021-42013"]
+    },
+    {
+      "id": "CVE-2018-15473",
+      "product": "openssh",
+      "summary": "OpenSSH up to 7.7 answers differently for valid and invalid usernames during authentication, which lets an attacker find out which usernames exist.",
+      "cvss": 5.3,
+      "ranges": [{"introduced": "0", "fixed": "7.8"}],
+      "fixed_in": "7.8 or later",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2018-15473"]
+    },
+    {
+      "id": "CVE-2023-38408",
+      "product": "openssh",
+      "summary": "The PKCS#11 feature of ssh-agent in OpenSSH before 9.3p2 has an untrustworthy search path, which can lead to remote code execution if an agent is forwarded to an attacker-controlled system.",
+      "cvss": 9.8,
+      "ranges": [{"introduced": "0", "fixed": "9.3p2"}],
+      "fixed_in": "9.3p2 or later (or stop using agent forwarding)",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2023-38408"]
+    },
+    {
+      "id": "CVE-2024-6387",
+      "product": "openssh",
+      "summary": "A race condition in the OpenSSH server signal handler ('regreSSHion') can allow unauthenticated remote code execution on glibc-based Linux systems.",
+      "cvss": 8.1,
+      "ranges": [{"introduced": "8.5p1", "fixed": "9.8p1"}],
+      "fixed_in": "9.8p1 or later",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2024-6387"]
+    },
+    {
+      "id": "CVE-2019-10149",
+      "product": "exim",
+      "summary": "Improper validation of recipient addresses in Exim 4.87 to 4.91 allows remote command execution.",
+      "cvss": 9.8,
+      "ranges": [{"introduced": "4.87", "fixed": "4.92"}],
+      "fixed_in": "4.92 or later",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2019-10149"]
+    },
+    {
+      "id": "CVE-2024-34069",
+      "product": "werkzeug",
+      "summary": "The Werkzeug development debugger before 3.0.3 can be tricked into running attacker code if a developer visits a malicious website while the debugger is reachable. Only applies when debug mode is on.",
+      "cvss": 7.5,
+      "ranges": [{"introduced": "0", "fixed": "3.0.3"}],
+      "fixed_in": "3.0.3 or later (and never run debug mode outside development)",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2024-34069"]
+    },
+    {
+      "id": "CVE-2020-1938",
+      "product": "tomcat",
+      "summary": "The AJP connector of Apache Tomcat ('Ghostcat') allows reading web application files and, in some setups, remote code execution.",
+      "cvss": 9.8,
+      "ranges": [
+        {"introduced": "7.0.0", "fixed": "7.0.100"},
+        {"introduced": "8.5.0", "fixed": "8.5.51"},
+        {"introduced": "9.0.0", "fixed": "9.0.31"}
+      ],
+      "fixed_in": "7.0.100, 8.5.51, 9.0.31 or later (or disable the AJP connector)",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2020-1938"]
+    },
+    {
+      "id": "CVE-2014-0160",
+      "product": "openssl",
+      "summary": "The OpenSSL heartbeat extension ('Heartbleed') lacks a bounds check, letting remote attackers read server memory, including private keys.",
+      "cvss": 7.5,
+      "ranges": [{"introduced": "1.0.1", "fixed": "1.0.1g"}],
+      "fixed_in": "1.0.1g or later (then replace keys and certificates)",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2014-0160"]
+    }
+  ]
+}

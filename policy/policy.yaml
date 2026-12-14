@@ -44,6 +44,20 @@ scope:
   deny_by_default: true
 
 # ---------------------------------------------------------------------------
+# 2b. EVIDENCE — the only folders analysis tools may read from
+# ---------------------------------------------------------------------------
+# Paths are relative to this file. Tools can read regular files inside these
+# folders and nothing else: no absolute paths, no "..", no hidden files, and
+# symlinks that leave the folder are refused.
+evidence:
+  roots:
+    - id: evidence
+      path: "../evidence"                # put your own logs and samples here
+    - id: samples
+      path: "../sample_data/evidence"    # demo data that ships with the project
+  max_file_bytes: 10485760               # 10 MiB
+
+# ---------------------------------------------------------------------------
 # 3. TOOLS — per-tool allowlists, arguments, and risk tiers
 # ---------------------------------------------------------------------------
 # risk_tier drives the approval workflow (see section 4).
@@ -71,28 +85,76 @@ tools:
     allowed_flags: ["-sS", "-A", "--script=vuln"]
     risk_tier: high
 
-  nikto:
+  # -------------------------------------------------------------------------
+  # Analysis tools. They run in-process, read-only, and never touch a network.
+  #   kind: evidence -> reads ONE file inside an approved evidence folder
+  #   kind: derived  -> works on results (artifacts) that earlier tools saved
+  # A param that is not listed in allowed_params is denied.
+  # -------------------------------------------------------------------------
+  log_analyze:           # auth.log (syslog) or Keycloak JSON event logs
     enabled: true
+    kind: evidence
+    allowed_params: ["path", "year"]
+    risk_tier: low
+
+  file_triage:           # hashes, type, entropy, indicators; never executes the file
+    enabled: true
+    kind: evidence
+    allowed_params: ["path"]
+    risk_tier: low
+
+  alert_triage:          # Wazuh alerts.json prioritization
+    enabled: true
+    kind: evidence
+    allowed_params: ["path"]
+    risk_tier: low
+
+  vuln_assess:           # match a saved scan against the local CVE data
+    enabled: true
+    kind: derived
+    allowed_params: ["artifact_ids", "compare_to"]
+    risk_tier: low
+
+  remediation_plan:      # suggest fixes, with rollback and verification steps
+    enabled: true
+    kind: derived
+    allowed_params: ["artifact_ids"]
+    risk_tier: low
+
+  report:                # build a Markdown/HTML assessment report
+    enabled: true
+    kind: derived
+    allowed_params: ["artifact_ids", "title"]
+    risk_tier: low
+
+  remediation_apply:     # export an approved change set (it never runs it)
+    enabled: true
+    kind: derived
+    allowed_params: ["artifact_ids"]
+    risk_tier: high      # a lead_analyst must approve every time
+
+  nikto:
+    enabled: false       # planned: no adapter is written yet
     binary: "/usr/bin/nikto"
     allowed_flags: ["-h", "-p", "-Tuning"]
     risk_tier: medium
 
   sqlmap:
-    enabled: true
+    enabled: false       # planned: no adapter is written yet
     binary: "/usr/bin/sqlmap"
     allowed_flags: ["-u", "--batch", "--risk=1", "--level=1"]
     denied_flags: ["--os-shell", "--os-cmd", "--risk=3"]
     risk_tier: high
 
   scapy:
-    enabled: true
+    enabled: false       # planned: no adapter is written yet
     mode: "library"       # invoked in-process, not as a subprocess binary
     allowed_operations: ["sniff_pcap_replay", "packet_craft_test"]
     denied_operations: ["raw_send_live_interface"]
     risk_tier: high
 
   yara:
-    enabled: true
+    enabled: false       # planned: no adapter is written yet
     binary: "/usr/bin/yara"
     allowed_flags: ["-r", "-s"]
     risk_tier: low
