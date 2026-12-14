@@ -103,3 +103,22 @@ def test_params_must_be_object():
 def test_viewer_cannot_analyze():
     d = chat("analyze samples/auth.log", role="viewer")
     assert d["decision"] == "deny"
+
+
+def test_summary_endpoint_feeds_the_dashboard():
+    chat("analyze samples/auth.log")
+    status, d, _ = req("GET", "/summary")
+    assert status == 200
+    assert d["totals"]["critical"] >= 1 and d["top_findings"][0]["severity"] == "critical"
+    assert d["audit"]["valid"] is True
+    assert any(t["name"] == "log_analyze" for t in d["tools"])
+    assert all(set(r) == {"id", "tool", "summary", "created_at"} for r in d["results"])
+
+
+def test_dashboard_page_uses_safe_dom_only():
+    conn = HTTPConnection("127.0.0.1", 8081, timeout=5)
+    conn.request("GET", "/")
+    body = conn.getresponse().read().decode()
+    conn.close()
+    for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "onclick="):
+        assert bad not in body
