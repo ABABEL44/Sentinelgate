@@ -58,8 +58,13 @@ def run_assessment(engine: PolicyEngine, queue: router.ApprovalQueue, *, user: s
     vuln = go("vulnerability assessment", tool="vuln_assess", params=params)
     if not vuln:
         return {"ok": False, "stopped_at": "vulnerability assessment", "reason": steps[-1]["reason"] or steps[-1]["output"], "steps": steps}
-    plan = go("remediation plan", tool="remediation_plan", params={"artifact_ids": [vuln["artifact_id"]]})
-    ids = [vuln["artifact_id"]] + ([plan["artifact_id"]] if plan else [])
+    evidence_ids = [vuln["artifact_id"]]
+    if port != 443:  # web_check speaks plain HTTP only
+        web = go("web check", tool="web_check", host=host, port=port)
+        if web:
+            evidence_ids.append(web["artifact_id"])
+    plan = go("remediation plan", tool="remediation_plan", params={"artifact_ids": evidence_ids})
+    ids = evidence_ids + ([plan["artifact_id"]] if plan else [])
     rep = go("report", tool="report", params={"artifact_ids": ids, "title": title or f"Security assessment of {host}"})
     return {"ok": bool(rep), "scan_id": scan["artifact_id"], "vuln_id": vuln["artifact_id"],
             "plan_id": plan["artifact_id"] if plan else None, "report_id": rep["artifact_id"] if rep else None,

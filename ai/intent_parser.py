@@ -138,6 +138,9 @@ class IntentParser:
                 and "log" not in words):
             return done("assess", "nmap", target=self._extract_target(text),
                         ports=self._extract_ports(text))
+        if ("web" in words or "headers" in words) and self._extract_target(text):
+            return done("web_check", "web_check", target=self._extract_target(text),
+                        ports=self._extract_ports(text))
         if words & {"alert", "alerts", "wazuh"}:
             return done("alert_triage", "alert_triage", path=path)
         if words & {"log", "logs", "brute", "forensic", "forensics", "timeline"} or (

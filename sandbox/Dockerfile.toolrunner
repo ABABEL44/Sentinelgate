@@ -14,6 +14,7 @@ RUN apt-get update && \
 
 WORKDIR /app
 COPY nmap_adapter.py /app/nmap_adapter.py
+COPY web_check.py /app/web_check.py
 
 # No CMD — this container is invoked on-demand by the Tool Router via
 # `docker exec`, not run as a long-lived service.

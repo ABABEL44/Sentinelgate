@@ -13,8 +13,11 @@ input{flex:1}button{background:#0284c7;color:#fff;cursor:pointer;border:0}button
 </style></head>
 <body><h1>Secure AI Cyber Assistant</h1>
 <p class="note">The assistant proposes actions. The policy engine and human approval decide whether they run.</p>
-<div class="row"><label>User <input id="user" value="analyst_jane" size="14"></label>
-<label>Role <select id="role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></label></div>
+<div class="row" id="demo"><label>User <input id="user" value="analyst_jane" size="14"></label>
+<label>Role <select id="role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></label>
+<span class="note">Demo mode: no accounts exist yet, so any user/role can be claimed. Create accounts with <code>python -m api.auth add NAME ROLE</code>.</span></div>
+<form class="row" id="login" hidden><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><button>Log in</button></form>
+<div class="row" id="me" hidden><span id="who"></span><button type="button" id="logout" class="alt">Log out</button></div>
 <div class="row" id="quick"></div>
 <div id="chat" aria-live="polite"></div>
 <form id="form"><input id="message" autocomplete="off" placeholder="Type a request, or press a button above" required><button>Send</button></form>
@@ -25,7 +28,7 @@ input{flex:1}button{background:#0284c7;color:#fff;cursor:pointer;border:0}button
 <p class="note">Results: <a href="/artifacts" target="_blank" rel="noopener">saved results (JSON)</a> ·
 <a href="/evidence" target="_blank" rel="noopener">evidence files</a></p>
 <script nonce="__NONCE__">
-const $=s=>document.querySelector(s),chat=$('#chat');
+const $=s=>document.querySelector(s),chat=$('#chat');let loginMode=false;
 let pendingId=null;
 function add(cls,text){const d=document.createElement('div');d.className=cls;d.textContent=text;chat.append(d);chat.scrollTop=chat.scrollHeight;return d}
 function out(text){const s=document.createElement('span');s.className='out';s.textContent=text;chat.lastChild.append(s)}
@@ -39,23 +42,37 @@ function show(d){
   if(d.artifact_id&&!d.report_id)out('Saved result id: '+d.artifact_id);
   if(d.approval_required&&d.request_id){pendingId=d.request_id;$('#approval').hidden=false;out('Waiting for approval. Request id: '+d.request_id)}
 }
-async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json()}
+async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.status===401&&loginMode){showLogin()}return r.json()}
 async function send(text){
   add('user','You: '+text);
   try{show(await post('/chat',{user:$('#user').value,role:$('#role').value,message:text}))}catch(e){add('assistant','Request failed: '+e)}
 }
 $('#form').addEventListener('submit',e=>{e.preventDefault();const t=$('#message').value.trim();if(t){$('#message').value='';send(t)}});
-[['Scan sandbox target','scan 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080'],
+[['Scan sandbox target','scan 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080'],['Web check','web check 10.50.0.12 port 8080'],
  ['Analyze SSH log','analyze samples/auth.log'],['Analyze Keycloak log','analyze samples/keycloak.log'],
  ['Triage suspicious file','triage file samples/suspicious_demo.sh'],['Triage Wazuh alerts','triage alerts samples/alerts.json'],['Help','help']
 ].forEach(([label,text])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>send(text));$('#quick').append(b)});
 async function decide(kind){
   if(!pendingId)return;
-  const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value});
+  const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value||'-'});
   $('#token').value='';
   show({message:'Approval result',decision:d.decision||d.error,reason:d.reason,output:d.output,artifact_id:d.artifact_id});
   if(d.decision&&d.decision!=='error'||d.error!=='approver authentication failed'){pendingId=null;$('#approval').hidden=true}
 }
+function showLogin(){$('#login').hidden=false;$('#me').hidden=true;$('#form').hidden=true;$('#quick').hidden=true}
+async function whoami(){
+  const w=await (await fetch('/whoami')).json();loginMode=w.login_required;
+  $('#demo').hidden=loginMode;$('#token').hidden=loginMode;
+  if(!loginMode)return;
+  if(w.user){$('#login').hidden=true;$('#me').hidden=false;$('#form').hidden=false;$('#quick').hidden=false;$('#who').textContent='Logged in as '+w.user+' ('+w.role+')'}
+  else showLogin();
+  $('#approve').textContent='Approve (as '+(w.user||'you')+')';
+}
+$('#login').addEventListener('submit',async e=>{e.preventDefault();
+  const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value})});
+  $('#lp').value='';const d=await r.json();if(r.ok){await whoami()}else{add('assistant','Login failed: '+(d.error||r.status))}});
+$('#logout').addEventListener('click',async()=>{await fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await whoami()});
+whoami();
 $('#approve').addEventListener('click',()=>decide('approve'));$('#deny').addEventListener('click',()=>decide('deny'));
 add('assistant','Assistant: Hello! Press a button above or type "help". I only touch authorised lab targets and files inside the evidence folders.');
 </script></body></html>

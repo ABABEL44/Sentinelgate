@@ -25,6 +25,7 @@ from analysis.versions import in_range
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB = ROOT / "data" / "cve_seed.json"
+NVD_DB = ROOT / "data" / "cve_nvd.json"
 _CVE_ID = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 
 PRODUCT_NAMES = {
@@ -74,9 +75,7 @@ _EXPOSURES: dict[str, tuple[str, str, str]] = {
 }
 
 
-def load_db(path: str | Path | None = None) -> dict[str, Any]:
-    """Load and validate the CVE data. Bad entries are skipped and counted."""
-    path = Path(path or os.environ.get("CVE_DB_PATH") or DEFAULT_DB)
+def _read_entries(path: Path) -> tuple[str, list[dict[str, Any]], int]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     entries, skipped = [], 0
     for entry in raw.get("entries", []):
@@ -92,11 +91,28 @@ def load_db(path: str | Path | None = None) -> dict[str, Any]:
             entries.append(entry)
         except (KeyError, ValueError, TypeError):
             skipped += 1
-    return {
-        "version": raw.get("version", "unknown"),
-        "entries": entries,
-        "skipped_entries": skipped,
-    }
+    return str(raw.get("version", "unknown")), entries, skipped
+
+
+def load_db(path: str | Path | None = None) -> dict[str, Any]:
+    """Load and validate CVE data. Bad entries are skipped and counted.
+
+    The curated seed is always loaded; if ``data/cve_nvd.json`` exists (made by
+    scripts/import_nvd.py) it is added. For a CVE in both, the curated entry wins.
+    """
+    main_path = Path(path or os.environ.get("CVE_DB_PATH") or DEFAULT_DB)
+    version, entries, skipped = _read_entries(main_path)
+    extra = Path(os.environ.get("CVE_NVD_PATH") or NVD_DB)
+    if path is None and extra.is_file():
+        try:
+            extra_version, more, more_skipped = _read_entries(extra)
+        except (OSError, ValueError):
+            more, more_skipped, extra_version = [], 1, "unreadable"
+        seen = {(e["id"], e["product"]) for e in entries}
+        entries += [e for e in more if (e["id"], e["product"]) not in seen]
+        skipped += more_skipped
+        version = f"{version} + {extra_version}"
+    return {"version": version, "entries": entries, "skipped_entries": skipped}
 
 
 def _matches(entry: dict[str, Any], version: str) -> bool:

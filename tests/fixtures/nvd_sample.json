@@ -1,0 +1,15 @@
+{"resultsPerPage": 3, "totalResults": 3, "vulnerabilities": [
+ {"cve": {"id": "CVE-2099-0001", "vulnStatus": "Analyzed",
+  "descriptions": [{"lang": "en", "value": "Test flaw in OpenSSH before 9.9."}],
+  "metrics": {"cvssMetricV31": [{"cvssData": {"baseScore": 8.1}}]},
+  "configurations": [{"nodes": [{"cpeMatch": [
+    {"vulnerable": true, "criteria": "cpe:2.3:a:openbsd:openssh:*:*:*:*:*:*:*:*", "versionStartIncluding": "7.0", "versionEndExcluding": "9.9"},
+    {"vulnerable": false, "criteria": "cpe:2.3:o:debian:debian_linux:12:*:*:*:*:*:*:*"}]}]}]}},
+ {"cve": {"id": "CVE-2099-0002", "vulnStatus": "Rejected", "descriptions": [], "configurations": []}},
+ {"cve": {"id": "CVE-2099-0003", "vulnStatus": "Analyzed",
+  "descriptions": [{"lang": "en", "value": "Exact-version flaw in vsftpd."}],
+  "metrics": {"cvssMetricV2": [{"cvssData": {"baseScore": 7.5}}]},
+  "configurations": [{"nodes": [{"cpeMatch": [
+    {"vulnerable": true, "criteria": "cpe:2.3:a:vsftpd_project:vsftpd:3.0.99:*:*:*:*:*:*:*"},
+    {"vulnerable": true, "criteria": "cpe:2.3:a:someone:unrelated_tool:1.0:*:*:*:*:*:*:*"}]}]}]}}
+]}
