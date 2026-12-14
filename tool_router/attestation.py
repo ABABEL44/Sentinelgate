@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 
@@ -17,6 +18,7 @@ class SandboxAttestation:
     toolrunner_ip: str = "10.50.0.20"
     target_ip: str = "10.50.0.12"
     subnet: str = "10.50.0.0/24"
+    lan_network: str = "sandbox_lan-out"
 
 
 class DockerSandboxAttestor:
@@ -27,8 +29,19 @@ class DockerSandboxAttestor:
     execution is refused.
     """
 
-    def __init__(self, expected: SandboxAttestation | None = None):
+    def __init__(self, expected: SandboxAttestation | None = None, lan_mode: bool | None = None):
         self.expected = expected or SandboxAttestation()
+        # LAN mode is an explicit opt-in (SANDBOX_LAN_MODE=1) that lets the
+        # tool runner reach your local network. Without it, ANY extra network
+        # on the tool runner makes attestation fail.
+        self.lan_mode = os.environ.get("SANDBOX_LAN_MODE") == "1" if lan_mode is None else lan_mode
+
+    def _attached_networks(self, container: str) -> set[str]:
+        data = self._docker("inspect", container)
+        if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+            raise SandboxAttestationError(f"Could not inspect container {container}")
+        nets = (data[0].get("NetworkSettings") or {}).get("Networks") or {}
+        return set(nets)
 
     def _docker(self, *args: str) -> object:
         try:
@@ -109,5 +122,15 @@ class DockerSandboxAttestor:
                     f"Sandbox container attestation failed for "
                     f"{name}: expected {ip}, got {found.get(name)!r}"
                 )
+
+        allowed_runner = {self.expected.network} | ({self.expected.lan_network} if self.lan_mode else set())
+        runner_nets = self._attached_networks(self.expected.toolrunner)
+        if runner_nets != allowed_runner:
+            raise SandboxAttestationError(
+                f"Tool runner networks are {sorted(runner_nets)}, expected {sorted(allowed_runner)}"
+                + ("" if self.lan_mode else " (set SANDBOX_LAN_MODE=1 only if you intend to scan your LAN)"))
+        target_nets = self._attached_networks(self.expected.target)
+        if target_nets != {self.expected.network}:
+            raise SandboxAttestationError(f"Target must only be on the sandbox network, found {sorted(target_nets)}")
 
         return self.expected

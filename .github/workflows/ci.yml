@@ -51,3 +51,27 @@ jobs:
       - name: Tear down the sandbox
         if: always()
         run: docker compose -f sandbox/docker-compose.sandbox.yml down --volumes
+
+  sandbox-lan-mode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - name: Start the sandbox WITH the LAN override
+        run: docker compose -f sandbox/docker-compose.sandbox.yml -f sandbox/docker-compose.lan.yml up -d --build
+      - name: Without SANDBOX_LAN_MODE the router must refuse to run
+        run: |
+          python tool_router/router.py > refused.txt
+          cat refused.txt
+          grep -q "attestation failed" refused.txt
+      - name: With SANDBOX_LAN_MODE=1 the scan works
+        run: |
+          SANDBOX_LAN_MODE=1 python tool_router/router.py > allowed.txt
+          cat allowed.txt
+          grep -q "Nmap scan report" allowed.txt
+      - name: Tear down
+        if: always()
+        run: docker compose -f sandbox/docker-compose.sandbox.yml -f sandbox/docker-compose.lan.yml down --volumes
