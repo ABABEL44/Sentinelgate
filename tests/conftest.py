@@ -8,7 +8,10 @@ import pytest
 
 # Keep test runs out of the real audit log. This must be set before the
 # application modules are imported, because they read it at import time.
-os.environ["AUDIT_LOG_PATH"] = str(Path(tempfile.mkdtemp()) / "audit.log")
+_TMP = Path(tempfile.mkdtemp())
+os.environ["AUDIT_LOG_PATH"] = str(_TMP / "audit.log")
+os.environ["ARTIFACTS_DIR"] = str(_TMP / "artifacts")
+os.environ["APPROVED_CHANGES_DIR"] = str(_TMP / "approved")
 
 import api.server as server
 

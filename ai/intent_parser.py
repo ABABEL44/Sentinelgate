@@ -46,6 +46,8 @@ class ParsedIntent:
     flags: list[str] = field(default_factory=list)
     confidence: float = 0.0
     raw_input: str = ""
+    path: str | None = None          # evidence file named in the message
+    artifact_id: str | None = None   # saved result named in the message
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,6 +58,8 @@ class ParsedIntent:
             "flags": self.flags,
             "confidence": self.confidence,
             "raw_input": self.raw_input,
+            "path": self.path,
+            "artifact_id": self.artifact_id,
         }
 
 
@@ -83,6 +87,10 @@ class IntentParser:
             )
 
         normalized = text.lower()
+
+        extra = self._parse_analysis(text, normalized)
+        if extra is not None:
+            return extra
 
         # ---------------------------------------------------------
         # Nmap / network scanning
@@ -112,6 +120,45 @@ class IntentParser:
             confidence=0.20,
             raw_input=text,
         )
+
+    def _parse_analysis(self, text: str, normalized: str) -> "ParsedIntent | None":
+        """Evidence analysis, assessment and help requests (all still need policy approval)."""
+        import re
+
+        def done(action: str, tool: str | None = None, **kw) -> ParsedIntent:
+            return ParsedIntent(action=action, tool=tool, confidence=0.8, raw_input=text, **kw)
+
+        words = set(re.findall(r"[a-z][a-z-]*", normalized))
+        artifact = re.search(r"\b[0-9a-f]{32}\b", normalized)
+        path = self._extract_path(text)
+
+        if words & {"verify", "retest", "recheck"} and artifact:
+            return done("verify", artifact_id=artifact.group(0))
+        if (words & {"assess", "assessment", "vulnerability", "vulnerabilities"}
+                and "log" not in words):
+            return done("assess", "nmap", target=self._extract_target(text),
+                        ports=self._extract_ports(text))
+        if words & {"alert", "alerts", "wazuh"}:
+            return done("alert_triage", "alert_triage", path=path)
+        if words & {"log", "logs", "brute", "forensic", "forensics", "timeline"} or (
+                path and path.lower().endswith(".log")):
+            return done("log_analyze", "log_analyze", path=path)
+        if words & {"file", "malware", "suspicious", "triage", "hash", "sample"} or (
+                path and not path.lower().endswith((".log", ".json"))):
+            return done("file_triage", "file_triage", path=path)
+        if words & {"help", "evidence", "capabilities"} or "what can you do" in normalized:
+            return done("help")
+        return None
+
+    @staticmethod
+    def _extract_path(text: str) -> str | None:
+        import re
+
+        match = re.search(
+            r"(?<![\w/.-])((?:[\w-]+/)*[\w][\w.-]*\.(?:log|json|txt|sh|py|ps1|exe|bin|csv|php|js|bat|dll|zip|doc|docx|pdf))\b",
+            text,
+        )
+        return match.group(1) if match else None
 
     @staticmethod
     def _extract_target(text: str) -> str | None:

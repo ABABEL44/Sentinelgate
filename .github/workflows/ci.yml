@@ -39,6 +39,13 @@ jobs:
           python tool_router/router.py > router-output.txt
           cat router-output.txt
           grep -q "Nmap scan report" router-output.txt
+      - name: Run the full assessment workflow (scan, CVE match, plan, report)
+        run: |
+          python -m tool_router.workflows assess 10.50.0.12 8080 | tee workflow-output.txt
+          grep -q "audit chain: valid" workflow-output.txt
+          ls reports/
+          grep -q "Executive summary" reports/*.md
+          grep -q "Limitations" reports/*.html
       - name: Tear down the sandbox
         if: always()
         run: docker compose -f sandbox/docker-compose.sandbox.yml down --volumes
