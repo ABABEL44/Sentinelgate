@@ -19,10 +19,25 @@ class ChatReply:
     message: str
     proposal: dict[str, Any] | None = None
     provider: str = "deterministic"
+    # A multi-step job such as {"type": "assess", ...}; the API runs it through
+    # the same policy engine, one step at a time.
+    workflow: dict[str, Any] | None = None
 
 
 class ChatProvider(Protocol):
     def reply(self, message: str) -> ChatReply: ...
+
+
+HELP_TEXT = (
+    "I can help with:\n"
+    "- scan 10.50.0.12 port 8080  (authorized sandbox target only)\n"
+    "- assess 10.50.0.12 port 8080  (scan, find CVEs, plan fixes, build a report)\n"
+    "- analyze samples/auth.log  (find brute force and suspicious logins)\n"
+    "- triage file samples/suspicious_demo.sh  (hashes, indicators; never executed)\n"
+    "- triage alerts samples/alerts.json  (rank Wazuh alerts)\n"
+    "- verify <result id>  (re-scan and show what was fixed)\n"
+    "Files must be inside the evidence folders. Fixes are exported as a script for a human to run."
+)
 
 
 class DeterministicProvider:
@@ -33,6 +48,28 @@ class DeterministicProvider:
 
     def reply(self, message: str) -> ChatReply:
         intent = self.parser.parse(message)
+        if intent.action == "help":
+            return ChatReply(HELP_TEXT)
+        if intent.action in ("log_analyze", "file_triage", "alert_triage"):
+            if not intent.path:
+                return ChatReply(
+                    "Which file? Name it, for example 'analyze samples/auth.log'. "
+                    "Use the Evidence list to see what is available.")
+            return ChatReply(
+                f"I prepared a {intent.tool.replace('_', ' ')} request for {intent.path}. "
+                "The policy engine checks the file path before anything is read.",
+                {"tool": intent.tool, "target_host": "", "target_port": None, "flags": [],
+                 "params": {"path": intent.path}})
+        if intent.action == "assess":
+            if intent.target is None or not intent.ports:
+                return ChatReply("Please include one target and one port, for example: "
+                                 "'assess 10.50.0.12 port 8080'.")
+            return ChatReply("Starting an assessment: scan, match vulnerabilities, plan fixes, build a report. "
+                             "Every step goes through the policy engine.",
+                             workflow={"type": "assess", "host": intent.target, "port": intent.ports[0]})
+        if intent.action == "verify":
+            return ChatReply("Re-scanning the same target and comparing with the earlier assessment.",
+                             workflow={"type": "verify", "vuln_id": intent.artifact_id})
         if intent.action != "network_scan":
             return ChatReply(
                 "I can help propose an authorized sandbox Nmap scan. "

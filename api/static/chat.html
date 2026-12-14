@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Secure AI Cyber Assistant</title>
+<style nonce="__NONCE__">
+body{font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;background:#101827;color:#e5e7eb}
+h1{color:#7dd3fc;margin-bottom:4px}.note{color:#a5b4fc;margin-top:0}
+#chat{min-height:260px;max-height:55vh;overflow:auto;border:1px solid #334155;padding:12px;background:#0f172a;white-space:pre-wrap;word-break:break-word}
+.user{color:#fbbf24}.assistant{color:#86efac}.out{color:#cbd5e1;font:13px ui-monospace,monospace;margin:4px 0 0 12px;display:block}
+.deny{color:#fca5a5}.ok{color:#86efac}
+form{display:flex;gap:8px;margin-top:12px}input,select,button{padding:9px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#e5e7eb}
+input{flex:1}button{background:#0284c7;color:#fff;cursor:pointer;border:0}button.alt{background:#334155}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}a{color:#7dd3fc}
+</style></head>
+<body><h1>Secure AI Cyber Assistant</h1>
+<p class="note">The assistant proposes actions. The policy engine and human approval decide whether they run.</p>
+<div class="row"><label>User <input id="user" value="analyst_jane" size="14"></label>
+<label>Role <select id="role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></label></div>
+<div class="row" id="quick"></div>
+<div id="chat" aria-live="polite"></div>
+<form id="form"><input id="message" autocomplete="off" placeholder="Type a request, or press a button above" required><button>Send</button></form>
+<div class="row" id="approval" hidden>
+  <input id="token" type="password" placeholder="Approver token" autocomplete="off">
+  <button id="approve">Approve as lead_analyst</button><button id="deny" class="alt">Deny</button>
+</div>
+<p class="note">Results: <a href="/artifacts" target="_blank" rel="noopener">saved results (JSON)</a> ·
+<a href="/evidence" target="_blank" rel="noopener">evidence files</a></p>
+<script nonce="__NONCE__">
+const $=s=>document.querySelector(s),chat=$('#chat');
+let pendingId=null;
+function add(cls,text){const d=document.createElement('div');d.className=cls;d.textContent=text;chat.append(d);chat.scrollTop=chat.scrollHeight;return d}
+function out(text){const s=document.createElement('span');s.className='out';s.textContent=text;chat.lastChild.append(s)}
+function link(id,label,href){const a=document.createElement('a');a.href=href;a.target='_blank';a.rel='noopener';a.textContent=label;a.style.marginRight='12px';chat.lastChild.append(document.createElement('br'),a)}
+function show(d){
+  const box=add('assistant','Assistant: '+(d.message||d.error||''));
+  if(d.steps){d.steps.forEach(s=>out((s.decision==='deny'?'✗ ':'✓ ')+s.step+' — '+(s.reason||s.decision)))}
+  else if(d.decision){const s=document.createElement('span');s.className='out '+(String(d.decision).startsWith('deny')?'deny':'ok');s.textContent='Policy: '+d.decision+' — '+(d.reason||d.result||'');box.append(s)}
+  if(d.output)out(d.output);
+  if(d.report_id){link(0,'Open report (HTML)','/reports/'+d.report_id+'.html');link(0,'Markdown','/reports/'+d.report_id+'.md')}
+  if(d.artifact_id&&!d.report_id)out('Saved result id: '+d.artifact_id);
+  if(d.approval_required&&d.request_id){pendingId=d.request_id;$('#approval').hidden=false;out('Waiting for approval. Request id: '+d.request_id)}
+}
+async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json()}
+async function send(text){
+  add('user','You: '+text);
+  try{show(await post('/chat',{user:$('#user').value,role:$('#role').value,message:text}))}catch(e){add('assistant','Request failed: '+e)}
+}
+$('#form').addEventListener('submit',e=>{e.preventDefault();const t=$('#message').value.trim();if(t){$('#message').value='';send(t)}});
+[['Scan sandbox target','scan 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080'],
+ ['Analyze SSH log','analyze samples/auth.log'],['Analyze Keycloak log','analyze samples/keycloak.log'],
+ ['Triage suspicious file','triage file samples/suspicious_demo.sh'],['Triage Wazuh alerts','triage alerts samples/alerts.json'],['Help','help']
+].forEach(([label,text])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',()=>send(text));$('#quick').append(b)});
+async function decide(kind){
+  if(!pendingId)return;
+  const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value});
+  $('#token').value='';
+  show({message:'Approval result',decision:d.decision||d.error,reason:d.reason,output:d.output,artifact_id:d.artifact_id});
+  if(d.decision&&d.decision!=='error'||d.error!=='approver authentication failed'){pendingId=null;$('#approval').hidden=true}
+}
+$('#approve').addEventListener('click',()=>decide('approve'));$('#deny').addEventListener('click',()=>decide('deny'));
+add('assistant','Assistant: Hello! Press a button above or type "help". I only touch authorised lab targets and files inside the evidence folders.');
+</script></body></html>

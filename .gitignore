@@ -10,3 +10,11 @@ venv/
 .DS_Store
 *.sqlite3
 postgres_data/
+
+# Real evidence, results and reports never go to GitHub (only the samples do)
+!sample_data/evidence/*.log
+evidence/*
+!evidence/.gitkeep
+artifacts/
+reports/
+approved_changes/
