@@ -40,6 +40,15 @@ scope:
                                             # scope is a common real-world
                                             # cause of out-of-bounds testing
 
+    # Example: scanning a machine on your own LAN (needs sandbox/docker-compose.lan.yml
+    # and SANDBOX_LAN_MODE=1, see the README). Uncomment and edit; only add machines
+    # you own or are allowed to test.
+    # - id: my-lab-vm
+    #   description: "My own lab VM"
+    #   hosts: ["192.168.1.114"]
+    #   allowed_ports: [22, 80, 443, 8080]
+    #   expires_at: "2027-03-01T00:00:00Z"
+
   # Anything not listed under targets is implicitly out of scope.
   deny_by_default: true
 

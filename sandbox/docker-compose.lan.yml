@@ -1,0 +1,23 @@
+# =============================================================================
+# OPTIONAL: let the tool runner scan machines on YOUR local network.
+#
+#   cd sandbox
+#   docker compose -f docker-compose.sandbox.yml -f docker-compose.lan.yml up -d --build
+#   export SANDBOX_LAN_MODE=1        # tells the router this is intentional
+#
+# This gives the toolrunner container a normal (NATed) network, which also means
+# it can reach the internet. The ONLY remaining limits are the scope entries in
+# policy/policy.yaml, so add just the machines you own or may test.
+# To go back to full isolation, run the normal command without this file and
+# unset SANDBOX_LAN_MODE.
+# =============================================================================
+services:
+  toolrunner:
+    networks:
+      sandbox-net:
+        ipv4_address: 10.50.0.20
+      lan-out: {}
+
+networks:
+  lan-out:
+    driver: bridge

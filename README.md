@@ -87,6 +87,20 @@ python -m api.auth add boss lead_analyst
 
 Then the role comes from the account (scrypt-hashed passwords in `data/users.json`, git-ignored), sessions use an HttpOnly SameSite=Strict cookie, repeated wrong passwords are throttled, and nobody can approve their own high-risk request. Pending approvals are saved to `data/approvals.json` so a restart does not lose them.
 
+## Scanning your own LAN (optional)
+
+By default the scanner container has no route out, so only the sandbox range `10.50.0.0/24` can be scanned. To scan a machine you own on your home or lab network:
+
+1. Add it to `scope: targets:` in `policy/policy.yaml` (there is a commented example).
+2. Start the sandbox with the LAN override and tell the router it is intentional:
+   ```bash
+   cd sandbox
+   docker compose -f docker-compose.sandbox.yml -f docker-compose.lan.yml up -d --build
+   export SANDBOX_LAN_MODE=1
+   ```
+
+The attestation check enforces this both ways: with the override but without `SANDBOX_LAN_MODE=1` (or the reverse), every tool run is refused. LAN mode also gives the scanner container internet access, so the policy scope is then the only limit. Go back to full isolation by starting without the override and unsetting the variable.
+
 ## More data and tools
 
 - **Bigger CVE database:** `python scripts/import_nvd.py nvd_page.json` (or `--fetch` with internet) writes `data/cve_nvd.json`, which the matcher adds to the curated seed.
