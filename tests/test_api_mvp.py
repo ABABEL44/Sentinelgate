@@ -122,3 +122,11 @@ def test_dashboard_page_uses_safe_dom_only():
     conn.close()
     for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "onclick="):
         assert bad not in body
+
+
+def test_summary_has_risk_score_and_audit_log_view():
+    chat("analyze samples/auth.log")
+    d = req("GET", "/summary")[1]
+    assert 0 < d["risk"]["score"] <= 100 and d["risk"]["label"].endswith("risk")
+    status, log, _ = req("GET", "/audit-log")
+    assert status == 200 and log["entries"] and set(log["entries"][0]) == {"timestamp", "event", "decision", "tool", "user", "role"}

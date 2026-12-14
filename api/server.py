@@ -142,12 +142,43 @@ class APIHandler(BaseHTTPRequestHandler):
                                 "tool": item["tool"], "result": item["id"]})
         rank = {k: i for i, k in enumerate(totals)}
         top.sort(key=lambda f: rank[f["severity"]])
+        points = 25 * totals["critical"] + 12 * totals["high"] + 5 * totals["medium"] + totals["low"]
+        score = min(100, points)
+        label = ("Critical risk" if score >= 75 else "High risk" if score >= 50
+                 else "Moderate risk" if score >= 25 else "Low risk")
+        latest = next((i for i in results if i["tool"] == "vuln_assess"), None)
+        assessment = None
+        if latest:
+            try:
+                data = store.get(latest["id"])["data"]
+                host = (data.get("hosts") or ["?"])[0]
+                plan_titles = []
+                plan_item = next((i for i in results if i["tool"] == "remediation_plan"), None)
+                if plan_item:
+                    actions = store.get(plan_item["id"])["data"]["plan"]["actions"]
+                    plan_titles = [a["title"][:110] for a in actions[:4]]
+                recs = []
+                for f in data.get("findings", []):
+                    rec = (f.get("recommendation") or "").split(". ")[0][:130].rstrip(".")
+                    if rec and rec not in recs:
+                        recs.append(rec)
+                assessment = {
+                    "id": latest["id"], "host": str(host)[:60], "created_at": latest["created_at"],
+                    "services": [{"port": x["target"].split(":")[-1], "service": x["service"],
+                                  "banner": (x.get("banner") or "")[:40]} for x in data.get("services", [])[:8]],
+                    "findings": [{"severity": f["severity"], "title": f["title"][:90]} for f in data.get("findings", [])[:4]],
+                    "recommendations": plan_titles or recs[:4],
+                    "report_id": next((r["id"] for r in results if r["tool"] == "report"), None),
+                }
+            except (ArtifactError, KeyError, TypeError):
+                assessment = None
         ok, message = router_module.AUDIT.verify()
         tools = [{"name": n, "tier": c.get("risk_tier"), "kind": c.get("kind", "network")}
                  for n, c in ENGINE.policy.get("tools", {}).items()
                  if isinstance(c, dict) and c.get("enabled")]
         return {
             "totals": totals, "top_findings": top[:12],
+            "risk": {"score": score, "label": label}, "assessment": assessment,
             "results": [{k: r[k] for k in ("id", "tool", "summary", "created_at")} for r in results[:15]],
             "reports": [r["id"] for r in results if r["tool"] == "report"][:8],
             "pending": [{"request_id": rid, "tool": p.request.tool, "user": p.request.user, "created_at": p.created_at}
@@ -155,6 +186,23 @@ class APIHandler(BaseHTTPRequestHandler):
             "audit": {"valid": ok, "message": message},
             "tools": tools,
         }
+
+    @staticmethod
+    def _audit_tail(limit: int = 40) -> list[dict]:
+        """Last audit entries (a safe subset of fields) for the Audit Logs view."""
+        path = router_module.AUDIT.log_path
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+        except OSError:
+            return []
+        rows = []
+        for line in reversed(lines):
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            rows.append({k: str(e.get(k, ""))[:80] for k in ("timestamp", "event", "decision", "tool", "user", "role")})
+        return rows
 
     @staticmethod
     def _evidence_files() -> list[dict]:
@@ -500,9 +548,13 @@ class APIHandler(BaseHTTPRequestHandler):
                                   "role": session[1] if session else None})
             return
 
-        if path in ("/evidence", "/artifacts", "/pending", "/summary") or path.startswith(("/artifacts/", "/reports/")):
+        if path in ("/evidence", "/artifacts", "/pending", "/summary", "/audit-log") or path.startswith(("/artifacts/", "/reports/")):
             if self._need_login():
                 return
+
+        if path == "/audit-log":
+            self._send_json(200, {"entries": self._audit_tail()})
+            return
 
         if path == "/summary":
             self._send_json(200, self._summary())
