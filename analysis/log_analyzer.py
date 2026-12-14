@@ -128,7 +128,7 @@ def _parse_keycloak(lines: list[str]) -> list[dict[str, Any]]:
             continue
         try:
             record = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
         if not isinstance(record, dict) or record.get("loggerName") != "org.keycloak.events":
             continue

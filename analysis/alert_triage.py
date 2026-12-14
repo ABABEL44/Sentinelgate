@@ -18,7 +18,7 @@ def _load(text: str) -> list[dict[str, Any]]:
     if text.startswith("["):
         try:
             data = json.loads(text)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             return []
         return [a for a in data if isinstance(a, dict)][:MAX_ALERTS]
     alerts: list[dict[str, Any]] = []
@@ -28,7 +28,7 @@ def _load(text: str) -> list[dict[str, Any]]:
             continue
         try:
             item = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
         if isinstance(item, dict):
             alerts.append(item)

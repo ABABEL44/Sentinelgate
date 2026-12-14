@@ -2,7 +2,7 @@
 
 **A policy-gated AI assistant for security tools.** The AI can *propose* an action, such as a network scan, but it can never run anything by itself. Every proposal passes a default-deny Policy Engine, risky actions wait for a human, and approved actions run only inside an isolated Docker sandbox.
 
-> Status: working proof of concept. One tool (Nmap) runs end to end; the rest is on the [roadmap](#roadmap).
+> Status: working MVP. Nmap scanning, CVE matching, log forensics, file and alert triage, remediation planning and reports all run end to end behind the same policy gate. See [what it can do](#what-it-can-do) and the [honest limits](#known-gaps).
 
 ## Why this exists
 
@@ -42,17 +42,38 @@ DENY                 ALLOW_PENDING_APPROVAL       ALLOW
                               Output sanitized  ->  audit log
 ```
 
+## What it can do
+
+| Area | What works now | Tool |
+|---|---|---|
+| Penetration testing | Scan an authorized sandbox target for open ports and service versions (Nmap in Docker) | `nmap` |
+| Vulnerability assessment | Match scan banners to a curated CVE list, rate severity, flag risky exposed services, and compare before/after to verify a fix | `vuln_assess` |
+| Digital forensics | Analyze SSH `auth.log` and Keycloak JSON logs (brute force, success after failures, spraying, timeline, IOCs); static file triage (hashes, entropy, indicators, never executed) | `log_analyze`, `file_triage` |
+| Threat detection | Rank Wazuh `alerts.json` by level, custom lab rules and MITRE tags | `alert_triage` |
+| Remediation | Fix plans with commands, rollback and verification steps; an approved plan is **exported as a script** that only prints commands until a human sets `DRY_RUN=0` | `remediation_plan`, `remediation_apply` |
+| Reporting | Markdown + HTML report with findings, evidence hashes, IOCs (defanged), timeline, audit status, limitations | `report` |
+
+Try it in the chat page: `assess 10.50.0.12 port 8080`, `analyze samples/auth.log`, `triage file samples/suspicious_demo.sh`, `triage alerts samples/alerts.json`.
+Sample evidence lives in `sample_data/evidence/` (documentation IP ranges only). Put your own files in `evidence/` (git-ignored).
+
+Tool kinds in the policy: `network` (needs a scope entry), `evidence` (one file inside an approved evidence folder, no `..`, no symlink escapes, size cap), `derived` (works on saved results by id; the original scan target is re-checked against scope).
+
 ## Project structure
 
 ```
 policy/        Policy Engine: policy.yaml (rules), JSON schema, evaluator
-tool_router/   Gates every tool call, approval queue, sandbox attestation, output sanitizer
+tool_router/   Router, approval queue, sandbox attestation, sanitizer, result store, native tools, workflows
+analysis/      CVE matcher, log analyzer, file/alert triage, remediation planner, report builder
+data/          Curated CVE seed (cve_seed.json)
+sample_data/   Safe sample logs, alerts and a harmless "suspicious" script
 sandbox/       Docker sandbox: internal network, disposable target app, Nmap runner
 api/           Local HTTP API and chat page (127.0.0.1 only)
-ai/            Deterministic intent parser + optional OpenAI provider (proposals only)
+ai/            Deterministic intent parser + optional OpenAI provider (scan proposals only)
 audit/         Hash-chained JSONL audit logger
-tests/         46 tests: policy, router, API, sanitizer, audit log, parser
+tests/         ~160 tests: policy, router, API, analysis, workflows, audit, parser
 ```
+
+CLI: `python -m tool_router.workflows assess 10.50.0.12 8080` (needs the sandbox) writes a report to `reports/`.
 
 ## Quick start
 
@@ -93,23 +114,21 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 
 ## Roadmap
 
-| Capability | Status |
-|---|---|
-| **Penetration testing:** scan authorized targets, discover open ports and service versions | Working (Nmap) |
-| Penetration testing: explain findings and generate assessment reports | Planned: feed sanitized output back to the AI |
-| **Vulnerability assessment:** match service versions to known CVEs, explain severity, suggest fixes | Planned |
-| **Digital forensics:** analyze files and logs, build timelines (YARA is already defined in the policy) | Planned |
-| **Threat detection and monitoring:** read-only access to SIEM alerts such as Wazuh | Planned |
-| **Remediation:** suggest fixes first, execute approved changes later with rollback | Planned (needs a new design: the policy currently allows sandbox or staging only) |
-
-Nikto, sqlmap, Scapy and YARA are defined in `policy.yaml`, but their adapters are not written yet. To add a tool: add it to the policy, write an adapter like `tool_router/adapters/nmap_adapter.py`, and register it in `ADAPTERS` in `tool_router/router.py`.
+- Import the full NVD feed (the bundled CVE list is small and curated)
+- AI-written executive summary of sanitized results (not built; the OpenAI provider only proposes scans)
+- Nikto, sqlmap, Scapy and YARA are disabled in `policy.yaml` until adapters exist
+- Real authentication and persistent approvals
 
 ## Known gaps (by design at this stage)
 
 - The audit log is tamper-evident, not immutable. Copy it to protected or write-once storage for real use.
 - The approval queue is in memory; restarting the API loses pending approvals.
 - Approver identity and token are demo values. The API also trusts the `user` and `role` sent by the client, so real authentication (JWT or mTLS) is required before any deployment beyond a local lab.
-- Only the Nmap adapter exists.
+- Only the Nmap sandbox adapter exists; analysis tools run in-process on files the policy approved.
+- CVE matching uses version banners and a small curated list. Distributions back-port fixes, so every match needs confirmation.
+- File triage is static and heuristic: "no indicators found" does not prove a file is safe.
+- `remediation_apply` never changes a host; it exports a reviewed script for a human to run.
+- Verified by automated tests and GitHub Actions (including the real Docker sandbox). Not yet tested against real production logs.
 
 ## License and use
 

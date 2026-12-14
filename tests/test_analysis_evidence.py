@@ -112,3 +112,10 @@ def test_alert_ranking_and_bad_input():
     bad = triage_alerts(b'{"rule": 5}\nnot json\n[1,2]\n{"rule":{"level":"x"}}\n', filename="b")
     assert bad["alerts_total"] == 2
     assert triage_alerts(b"[not json", filename="c")["alerts_total"] == 0
+
+
+def test_deeply_nested_json_does_not_crash():
+    assert triage_alerts(b"[" * 50000, filename="a")["alerts_total"] == 0
+    assert triage_alerts((b"[" * 50000 + b"\n") * 2, filename="a")["alerts_total"] == 0
+    r = analyze_log(b"{" * 50000 + b"\n", filename="k.log", now=NOW)
+    assert r["events_total"] == 0
