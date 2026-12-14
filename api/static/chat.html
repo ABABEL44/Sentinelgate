@@ -2,111 +2,195 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Secure AI Cyber Assistant</title>
 <style nonce="__NONCE__">
-:root{--bg:#0b1220;--panel:#111a2e;--line:#243049;--text:#e5e7eb;--mute:#94a3b8;--accent:#38bdf8;--ok:#4ade80;--bad:#f87171;
---critical:#ef4444;--high:#f97316;--medium:#eab308;--low:#38bdf8;--info:#94a3b8}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
-h1{font-size:18px;margin:0;color:var(--accent);flex:1}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:0 0 10px}
-.chip{padding:3px 10px;border-radius:99px;border:1px solid var(--line);font-size:12px}.chip.ok{color:var(--ok)}.chip.bad{color:var(--bad)}
-main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1400px;margin:auto}
-@media(max-width:900px){main{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
-#chat{height:340px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word}
-.user{color:#fbbf24}.assistant{color:var(--ok)}.out{display:block;margin:4px 0 0 12px;color:#cbd5e1;font:12px ui-monospace,monospace}.deny{color:var(--bad)}
-form{display:flex;gap:8px;margin-top:10px}input,select,button{padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#16213a;color:var(--text);font:inherit}
-input{flex:1;min-width:0}button{background:#0369a1;border:0;cursor:pointer}button.alt{background:#1e2b47}button:hover{filter:brightness(1.15)}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}a{color:var(--accent)}
-.bars{display:grid;grid-template-columns:70px 1fr 28px;gap:6px 8px;align-items:center}.bar{height:14px;border-radius:4px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%}
-.f{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.sev{flex:none;width:64px;text-align:center;border-radius:4px;font-size:11px;font-weight:600;color:#0b1220;padding:2px 0}
-.muted{color:var(--mute)}table{width:100%;border-collapse:collapse}td{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top}
-.card#login{max-width:420px;margin:40px auto;flex-direction:column}#approval{margin-top:10px}.tool{display:inline-block;margin:2px;padding:2px 8px;border-radius:6px;background:#16213a;font-size:12px}
+:root{--bg:#050b1a;--panel:rgba(11,26,56,.72);--line:rgba(56,189,248,.28);--text:#e6f0ff;--mute:#8aa4c8;--cyan:#22d3ee;--blue:#3b82f6;--ok:#22c55e;--bad:#f87171;
+--critical:#ef4444;--high:#f97316;--medium:#facc15;--low:#38bdf8;--info:#8aa4c8}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);
+background:radial-gradient(900px 500px at 85% -5%,rgba(37,99,235,.35),transparent),radial-gradient(700px 500px at 0% 100%,rgba(6,182,212,.18),transparent),var(--bg)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 24px}
+.shield{width:54px;height:54px;flex:none;filter:drop-shadow(0 0 10px rgba(34,211,238,.6))}
+.title{flex:1;min-width:220px}h1{font-size:26px;margin:0;line-height:1.1;text-shadow:0 0 18px rgba(56,189,248,.45)}.tag{color:#7db7ff;font-size:15px}
+.pill{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:14px}
+.pill.ok{border-color:rgba(34,197,94,.6);color:#86efac}.pill.bad{border-color:rgba(248,113,113,.6);color:var(--bad)}
+.pill input,.pill select{background:transparent;border:0;color:var(--text);font:inherit;width:110px;outline:0}.pill select option{background:#0b1a38}
+.shell{display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px;padding:0 24px 18px;max-width:1280px;margin:auto}
+@media(max-width:900px){.shell{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto}nav .sys{display:none}}
+nav{display:flex;flex-direction:column;gap:4px}
+nav button{display:flex;align-items:center;gap:10px;text-align:left;padding:11px 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--text);font:inherit;cursor:pointer;white-space:normal;line-height:1.2}
+nav button svg{width:22px;height:22px;flex:none;stroke:var(--blue);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button:hover{background:rgba(59,130,246,.12)}nav button.on{background:linear-gradient(90deg,rgba(37,99,235,.55),rgba(14,165,233,.25));border-color:var(--line);box-shadow:0 0 16px rgba(37,99,235,.35)}
+nav button.on svg{stroke:var(--cyan)}
+.sys{margin-top:auto;padding:14px 10px;text-align:center;border-radius:14px;border:1px solid rgba(34,197,94,.55);background:rgba(34,197,94,.08);box-shadow:0 0 18px rgba(34,197,94,.2)}
+.sys b{display:block;font-size:17px}.sys span{color:var(--mute);font-size:13px}
+main{min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px;box-shadow:0 0 22px rgba(30,64,175,.18);backdrop-filter:blur(4px)}
+.card h2{font-size:17px;margin:0 0 10px}.card h2 .more{float:right;font-size:13px;color:var(--cyan);font-weight:400}
+#form.composer{margin:0}.flowcard{margin-top:14px}#chat{max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:12px;padding-right:4px;margin-bottom:12px}
+.msg{display:flex;gap:12px;align-items:flex-start;max-width:96%}.msg.user{align-self:flex-end;flex-direction:row-reverse}
+.av{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:rgba(34,211,238,.1);font-weight:700;font-size:13px;color:var(--cyan)}
+.bubble{padding:11px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(10,28,62,.85);white-space:pre-wrap;word-break:break-word}.user .bubble{background:rgba(37,99,235,.28)}
+.steps{margin:8px 0 0;padding:0;list-style:none}.steps li{padding:1px 0}.steps .yes::first-letter{color:var(--ok)}.steps .no{color:var(--bad)}
+.badge{display:inline-block;margin-top:8px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;background:rgba(34,197,94,.15);color:#86efac;border:1px solid rgba(34,197,94,.5)}.badge.deny{background:rgba(248,113,113,.12);color:var(--bad);border-color:rgba(248,113,113,.5)}
+pre.out{margin:8px 0 0;padding:10px;border-radius:10px;background:#030813;border:1px solid var(--line);color:#bcd3f5;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;max-height:230px;overflow:auto}
+.links a{display:inline-block;margin:8px 8px 0 0;padding:5px 12px;border-radius:8px;border:1px solid var(--cyan);color:var(--cyan);text-decoration:none;font-size:13px}
+.dots{display:inline-flex;gap:4px;padding:6px 0}.dots i{width:7px;height:7px;border-radius:50%;background:var(--cyan);animation:b 1s infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}@keyframes b{0%,80%,100%{opacity:.2}40%{opacity:1}}
+.scan{border-color:rgba(34,211,238,.55);box-shadow:0 0 28px rgba(34,211,238,.18)}.scan h2{color:var(--ok);font-size:21px}
+.cols{display:grid;grid-template-columns:1fr 1.3fr;gap:18px}@media(max-width:700px){.cols{grid-template-columns:1fr}}
+.cols h3{margin:0 0 8px;font-size:17px}.kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0;color:#cfe0ff}
+.sev{font-weight:700}.sev.critical{color:var(--critical)}.sev.high{color:var(--high)}.sev.medium{color:var(--medium)}.sev.low{color:var(--low)}.sev.info{color:var(--info)}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;background:currentColor}
+.risk-line{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.recs{margin-top:10px;padding:10px 14px;border-radius:12px;background:rgba(2,8,22,.6);border:1px solid var(--line)}.recs h3{color:var(--medium)}.recs ul{margin:0;padding-left:20px}
+button.go{padding:8px 14px;border-radius:10px;border:1px solid var(--cyan);background:rgba(14,165,233,.12);color:#9be7ff;font:inherit;cursor:pointer;text-decoration:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.grid{grid-template-columns:1fr}}.grid .card{margin:0}
+.gauge{display:flex;align-items:center;gap:18px}.gauge svg{width:130px;height:130px;flex:none}.gauge .big{font-size:26px;font-weight:700}
+.legend div{display:flex;justify-content:space-between;gap:20px;font-size:14px;color:#cfe0ff}
+.act{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:14px}.act i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;background:rgba(34,197,94,.2);color:var(--ok);flex:none}.act span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.act time{margin-left:auto;color:var(--mute);font-size:13px}
+.caps div{padding:2px 0}.caps div::before{content:"✔";color:var(--ok);margin-right:10px}
+.net{width:100%;height:150px}.net text{fill:#cfe0ff;font-size:12px}
+.areabar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}.areabar .desc{width:100%;color:var(--mute);font-size:13px}
+.areabar button{padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:rgba(59,130,246,.15);color:var(--text);font:inherit;font-size:13px;cursor:pointer}.areabar button:hover{border-color:var(--cyan)}
+#approval{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:10px;border-radius:12px;border:1px solid rgba(250,204,21,.5);background:rgba(250,204,21,.08)}
+#approval input{flex:1;min-width:140px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#030813;color:var(--text)}
+.composer{display:flex;gap:10px;margin:14px 0}.composer input{flex:1;min-width:0;padding:13px 18px;border-radius:99px;border:1px solid var(--cyan);background:rgba(3,10,26,.85);color:var(--text);font:inherit;box-shadow:0 0 16px rgba(34,211,238,.2)}
+.composer button{width:50px;border-radius:50%;border:0;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;font-size:20px;cursor:pointer}
+.flow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;text-align:center;font-size:13px;color:#cfe0ff}.flow div{flex:1;min-width:110px}.flow b{display:block;font-size:22px;color:var(--ok)}.flow .ar{flex:none;min-width:0;color:var(--mute);align-self:center}
+footer{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:6px 4px;font-size:13px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;word-break:break-word}th{color:var(--mute);font-weight:600}
+.muted{color:var(--mute)}a{color:var(--cyan)}
+#login{max-width:380px;margin:60px auto;display:flex;flex-direction:column;gap:10px}#login input{padding:11px;border-radius:10px;border:1px solid var(--line);background:#030813;color:var(--text);font:inherit}
+button.primary{padding:11px;border-radius:10px;border:0;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;font:inherit;cursor:pointer}
 </style></head>
 <body>
-<header><h1>Secure AI Cyber Assistant</h1>
-<span class="chip" id="audit">audit: …</span><span class="chip" id="mode">mode: …</span>
-<span id="who" class="muted"></span><button type="button" class="alt" id="logout" hidden>Log out</button></header>
+<header>
+  <svg class="shield" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 56 13v17c0 15-10 26-24 30C18 56 8 45 8 30V13z" fill="rgba(34,211,238,.12)" stroke="#22d3ee" stroke-width="3"/><rect x="22" y="29" width="20" height="16" rx="3" fill="#22d3ee"/><path d="M26 29v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#22d3ee" stroke-width="3"/></svg>
+  <div class="title"><h1>Secure AI Cyber Assistant</h1><div class="tag">Investigate • Analyze • Protect</div></div>
+  <div class="pill ok" id="policy">✔ Policy: Compliant</div>
+  <div class="pill" id="userpill"><span id="who"></span><span id="demo"><input id="user" value="analyst_jane" aria-label="User"><select id="role" aria-label="Role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></span><button type="button" id="logout" class="go" hidden>Log out</button></div>
+</header>
 
-<form class="card" id="login" hidden>
-  <h2>Log in</h2><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><button>Log in</button><div id="lerr" class="deny"></div>
-</form>
+<form class="card" id="login" hidden><h2>Log in</h2><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><button class="primary">Log in</button><div id="lerr" class="muted"></div></form>
 
-<main id="app">
-<section>
-  <div class="card"><h2>Assistant</h2>
-    <div class="row" id="demo"><label>User <input id="user" value="analyst_jane" size="12"></label>
-      <label>Role <select id="role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></label>
-      <span class="muted">Demo mode: create accounts with <code>python -m api.auth add NAME ROLE</code></span></div>
-    <div class="row" id="quick"></div>
+<div class="shell" id="app">
+<nav id="nav"></nav>
+<main>
+  <div class="card" id="chatcard">
+    <div class="areabar" id="areabar"></div>
     <div id="chat" aria-live="polite"></div>
-    <form id="form"><input id="message" autocomplete="off" placeholder="Type a request, or press a button above" required><button>Send</button></form>
-    <div class="row" id="approval" hidden><input id="token" type="password" placeholder="Approver token" autocomplete="off"><button id="approve">Approve</button><button id="deny" class="alt">Deny</button></div>
+    <div id="approval" hidden><input id="token" type="password" placeholder="Approver token" autocomplete="off"><button class="go" id="approve">Approve</button><button class="go" id="deny">Deny</button></div>
+    <form class="composer" id="form"><input id="message" autocomplete="off" placeholder="Ask a cybersecurity question or request an action…" required><button aria-label="Send">➤</button></form>
   </div>
-  <div class="card"><h2>Top findings</h2><div id="top" class="muted">Nothing yet. Run an assessment.</div></div>
-</section>
-<section>
-  <div class="card"><h2>Findings by severity</h2><div class="bars" id="bars"></div></div>
-  <div class="card"><h2>Waiting for approval</h2><div id="pending" class="muted">None.</div></div>
-  <div class="card"><h2>Saved results &amp; reports</h2><div id="results" class="muted">None yet.</div></div>
-  <div class="card"><h2>What the assistant may use</h2><div id="tools"></div><p class="muted" id="evi"></p></div>
-</section>
-</main>
+
+  <div class="card scan" id="scan" hidden></div>
+
+  <div id="dash">
+    <div class="grid">
+      <div class="card"><h2>Network Overview <span class="more" id="live">● Live</span></h2>
+        <svg class="net" viewBox="0 0 380 150" aria-hidden="true"><rect x="14" y="52" width="60" height="40" rx="5" fill="none" stroke="#38bdf8" stroke-width="2"/><path d="M6 100h76" stroke="#38bdf8" stroke-width="3"/><text x="44" y="125" text-anchor="middle">Your Network</text>
+        <line x1="76" y1="72" x2="150" y2="72" stroke="#22d3ee"/><path d="M178 40l28 10v20c0 18-12 30-28 36-16-6-28-18-28-36V50z" fill="rgba(34,197,94,.18)" stroke="#22c55e" stroke-width="2.5"/><path d="M168 70l8 8 14-16" fill="none" stroke="#22c55e" stroke-width="3"/><text x="178" y="125" text-anchor="middle">Secure</text>
+        <path d="M208 72 250 40M208 72 250 108" stroke="#22d3ee" fill="none"/><rect x="250" y="22" width="40" height="30" rx="4" fill="#1d4ed8" stroke="#38bdf8"/><text id="netHost" x="296" y="42">Lab server</text><rect x="250" y="94" width="40" height="30" rx="4" fill="#1d4ed8" stroke="#38bdf8"/><text x="296" y="114">Other Hosts</text></svg></div>
+      <div class="card"><h2>Risk Score</h2><div class="gauge">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="48" fill="none" stroke="rgba(138,164,200,.25)" stroke-width="12"/><circle id="arc" cx="60" cy="60" r="48" fill="none" stroke="#22c55e" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 302" transform="rotate(-90 60 60)"/><text id="scoreTxt" x="60" y="62" text-anchor="middle" fill="#e6f0ff" font-size="26" font-weight="700">0%</text><text id="scoreLbl" x="60" y="80" text-anchor="middle" fill="#8aa4c8" font-size="11">Low risk</text></svg>
+        <div class="legend" id="legend"></div></div></div>
+      <div class="card"><h2>Recent Activity <a class="more" href="#" id="viewall">View All →</a></h2><div id="activity" class="muted">No activity yet.</div></div>
+      <div class="card"><h2>Key Capabilities</h2><div class="caps"><div>Authorized Penetration Testing</div><div>Vulnerability Assessment</div><div>Digital Forensics</div><div>Threat Detection &amp; Response</div><div>Secure Tool Execution</div></div></div>
+    </div>
+  </div>
+  <div class="card" id="panel" hidden></div>
+
+  <div class="card flowcard"><div class="flow">
+    <div><b>✓</b>Understand<br>Your Request</div><div class="ar">→</div><div><b>🛡</b>Check Policy<br>&amp; Permissions</div><div class="ar">→</div><div><b>👤</b>Request Approval<br>(if needed)</div><div class="ar">→</div><div><b>⚙</b>Execute in<br>Sandbox</div><div class="ar">→</div><div><b>📊</b>Analyze &amp;<br>Explain Results</div><div class="ar">→</div><div><b>📄</b>Generate<br>Report</div></div></div>
+  <footer><span id="auditline">✔ Audit Log: all actions are recorded in a tamper-evident hash chain.</span><span>Your AI Security Analyst — Safe. Authorized. Intelligent.</span></footer>
+</main></div>
+
 <script nonce="__NONCE__">
 const $=s=>document.querySelector(s),chat=$('#chat'),COLORS={critical:'--critical',high:'--high',medium:'--medium',low:'--low',info:'--info'};
-let loginMode=false,pendingId=null;
+let loginMode=false,pendingId=null,SUMMARY=null,VIEW='dashboard';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
-function add(cls,text){const d=el('div',cls,text);chat.append(d);chat.scrollTop=chat.scrollHeight;return d}
-function out(text){chat.lastChild.append(el('span','out',text))}
-function link(label,href){const a=el('a',null,label);a.href=href;a.target='_blank';a.rel='noopener';a.style.marginRight='12px';chat.lastChild.append(el('br'),a)}
-function show(d){
-  const box=add('assistant','Assistant: '+(d.message||d.error||''));
-  if(d.steps)d.steps.forEach(s=>out((s.decision==='deny'?'✗ ':'✓ ')+s.step+' — '+(s.reason||s.decision)));
-  else if(d.decision){box.append(el('span','out '+(String(d.decision).startsWith('deny')?'deny':''),'Policy: '+d.decision+' — '+(d.reason||d.result||'')))}
-  if(d.output)out(d.output);
-  if(d.report_id){link('Open report (HTML)','/reports/'+d.report_id+'.html');link('Markdown','/reports/'+d.report_id+'.md')}
-  if(d.artifact_id&&!d.report_id)out('Saved result: '+d.artifact_id);
-  if(d.approval_required&&d.request_id){pendingId=d.request_id;$('#approval').hidden=false;out('Waiting for approval: '+d.request_id)}
-  refresh();
-}
+function ago(iso){const d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
+const ICONS={dashboard:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',pentest:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',vuln:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v8M8 12h8',
+ forensics:'M12 4a6 6 0 0 0-6 6v3M12 8a2 2 0 0 0-2 2v6M12 4a6 6 0 0 1 6 6v2M15 10v7M18 13v3M9 14v4',threat:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 11.5v1',
+ remediation:'M14 6l4 4-9 9H5v-4zM13 7l4 4',reports:'M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6',audit:'M9 4h6v3H9zM6 6h12v15H6zM9 14l2 2 4-4',settings:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4'};
+const AREAS={
+ dashboard:{label:'Dashboard',icon:'dashboard',desc:'',actions:[['Full assessment','assess 10.50.0.12 port 8080'],['Analyze SSH log','analyze samples/auth.log'],['What can you do?','help']]},
+ pentest:{label:'Pentest',icon:'pentest',desc:'Scan authorized targets for open ports and services.',actions:[['Scan sandbox target','scan 10.50.0.12 port 8080'],['Web check','web check 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080']]},
+ vuln:{label:'Vulnerability Assessment',icon:'vuln',desc:'Match what a scan found to known CVEs and rate the risk.',actions:[['Assess sandbox target','assess 10.50.0.12 port 8080'],['Web security headers','web check 10.50.0.12 port 8080']]},
+ forensics:{label:'Digital Forensics',icon:'forensics',desc:'Investigate logs and suspicious files. Files are never executed.',actions:[['Analyze SSH log','analyze samples/auth.log'],['Analyze Keycloak log','analyze samples/keycloak.log'],['Triage suspicious file','triage file samples/suspicious_demo.sh']]},
+ threat:{label:'Threat Detection',icon:'threat',desc:'Rank alerts and spot brute force or suspicious logins.',actions:[['Triage Wazuh alerts','triage alerts samples/alerts.json'],['Analyze SSH log','analyze samples/auth.log']]},
+ remediation:{label:'Remediation',icon:'remediation',desc:'Fix plans are produced by an assessment; approved fixes are exported as a reviewed script.',actions:[['Run assessment (creates a plan)','assess 10.50.0.12 port 8080']]},
+ reports:{label:'Reports',icon:'reports',panel:true},audit:{label:'Audit Logs',icon:'audit',panel:true},settings:{label:'Settings',icon:'settings',panel:true}};
+function buildNav(){const n=$('#nav');Object.entries(AREAS).forEach(([k,a])=>{const b=el('button',k===VIEW?'on':'');b.type='button';b.dataset.view=k;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',ICONS[a.icon]);svg.append(p);
+ b.append(svg,el('span',null,a.label));b.addEventListener('click',()=>setView(k));n.append(b)});
+ const s=el('div','sys');s.append(el('b',null,'System Secure'),el('span',null,'All systems operational'));n.append(s)}
+async function setView(k){VIEW=k;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.view===k));
+ const a=AREAS[k],bar=$('#areabar');clear(bar);
+ if(a.actions){if(a.desc)bar.append(el('div','desc',a.desc));a.actions.forEach(([l,t])=>{const b=el('button',null,l);b.type='button';b.addEventListener('click',()=>send(t));bar.append(b)})}
+ $('#dash').hidden=!!a.panel;$('#panel').hidden=!a.panel;if(SUMMARY)renderScan(SUMMARY.assessment);
+ if(a.panel)await renderPanel(k)}
+async function renderPanel(k){const p=$('#panel');clear(p);
+ if(k==='reports'){p.append(el('h2',null,'Saved results & reports'));const s=SUMMARY;if(!s||!s.results.length){p.append(el('div','muted','Nothing saved yet. Run an assessment first.'));return}
+  const t=el('table');const h=el('tr');['Tool','Summary','When','Open'].forEach(x=>h.append(el('th',null,x)));t.append(h);
+  s.results.forEach(x=>{const r=el('tr');r.append(el('td',null,x.tool),el('td',null,x.summary.slice(0,100)),el('td',null,ago(x.created_at)));const c=el('td');
+   if(s.reports.includes(x.id))[['HTML','html'],['MD','md']].forEach(([l,e])=>{const a=el('a',null,l);a.href='/reports/'+x.id+'.'+e;a.target='_blank';a.rel='noopener';a.style.marginRight='8px';c.append(a)});r.append(c);t.append(r)});p.append(t)}
+ if(k==='audit'){p.append(el('h2',null,'Audit log (latest 40, newest first)'));const r=await fetch('/audit-log');if(!r.ok){p.append(el('div','muted','Not available.'));return}
+  const d=await r.json(),t=el('table'),h=el('tr');['Time','Event','Decision','Tool','User'].forEach(x=>h.append(el('th',null,x)));t.append(h);
+  d.entries.forEach(e=>{const row=el('tr');[ago(e.timestamp),e.event,e.decision,e.tool,e.user+(e.role?' ('+e.role+')':'')].forEach(x=>row.append(el('td',null,x)));t.append(row)});p.append(t)}
+ if(k==='settings'){p.append(el('h2',null,'Settings (read-only)'));const s=SUMMARY;[['Login',loginMode?'required (accounts exist)':'demo mode (anyone can claim a role)'],['Audit chain',s&&s.audit.valid?'valid':'check logs'],
+  ['Enabled tools',s?s.tools.map(x=>x.name+' ('+x.tier+')').join(', '):'']].forEach(([a,b])=>{const d=el('div','kv');d.append(el('span','muted',a),el('span',null,b));p.append(d)});
+  p.append(el('p','muted','Scope, roles and tool rules live in policy/policy.yaml. Accounts: python -m api.auth add NAME ROLE.'))}}
+function bubble(who){const m=el('div','msg '+who),av=el('div','av',who==='user'?'You':'AI'),b=el('div','bubble');m.append(av,b);chat.append(m);chat.scrollTop=chat.scrollHeight;return b}
+function say(who,text){const b=bubble(who);b.textContent=text;return b}
+function typing(){const b=bubble('assistant'),d=el('span','dots');d.append(el('i'),el('i'),el('i'));b.append(d);return b.parentElement}
+function show(d){const b=bubble('assistant');b.textContent=d.message||d.error||'';
+ if(d.steps){const ul=el('ul','steps');d.steps.forEach(s=>ul.append(el('li',s.decision==='deny'?'no':'yes',(s.decision==='deny'?'✗ ':'✔ ')+s.step+(s.reason?' — '+s.reason:''))));b.append(ul)}
+ else if(d.decision){b.append(el('br'),el('span','badge'+(String(d.decision).startsWith('deny')?' deny':''),'Policy check: '+d.decision+(d.reason||d.result?' — '+(d.reason||d.result):'')))}
+ if(d.output)b.append(el('pre','out',d.output));
+ const links=el('div','links');if(d.report_id)[['View full report',d.report_id+'.html'],['Markdown',d.report_id+'.md']].forEach(([l,h])=>{const a=el('a',null,l);a.href='/reports/'+h;a.target='_blank';a.rel='noopener';links.append(a)});
+ if(links.childNodes.length)b.append(links);
+ if(d.approval_required&&d.request_id){pendingId=d.request_id;$('#approval').hidden=false;b.append(el('br'),el('span','badge deny','Waiting for a lead analyst to approve'))}
+ refresh()}
 async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.status===401&&loginMode)showLogin();return r.json()}
-async function send(text){add('user','You: '+text);try{show(await post('/chat',{user:$('#user').value,role:$('#role').value,message:text}))}catch(e){add('assistant','Request failed: '+e)}}
+async function send(text){say('user',text);const t=typing();try{const d=await post('/chat',{user:$('#user').value,role:$('#role').value,message:text});t.remove();show(d)}catch(e){t.remove();say('assistant','Request failed: '+e)}}
 $('#form').addEventListener('submit',e=>{e.preventDefault();const t=$('#message').value.trim();if(t){$('#message').value='';send(t)}});
-[['Scan','scan 10.50.0.12 port 8080'],['Full assessment','assess 10.50.0.12 port 8080'],['Web check','web check 10.50.0.12 port 8080'],
- ['SSH log','analyze samples/auth.log'],['Keycloak log','analyze samples/keycloak.log'],['Suspicious file','triage file samples/suspicious_demo.sh'],
- ['Wazuh alerts','triage alerts samples/alerts.json'],['Help','help']].forEach(([l,t])=>{const b=el('button',null,l);b.type='button';b.addEventListener('click',()=>send(t));$('#quick').append(b)});
-async function decide(kind){if(!pendingId)return;const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value||'-'});$('#token').value='';
-  show({message:'Approval result',decision:d.decision||d.error,reason:d.reason,output:d.output,artifact_id:d.artifact_id});
-  if(d.decision!=='error'&&d.error!=='approver authentication failed'){pendingId=null;$('#approval').hidden=true}}
+async function decide(kind){if(!pendingId)return;const t=typing();const d=await post('/'+kind,{request_id:pendingId,approver_user:'lead_analyst',approver_token:$('#token').value||'-'});$('#token').value='';t.remove();
+ show({message:kind==='approve'?'Approval result':'Denial result',decision:d.decision||d.error,reason:d.reason,output:d.output});
+ if(d.decision!=='error'&&d.error!=='approver authentication failed'){pendingId=null;$('#approval').hidden=true}}
 $('#approve').addEventListener('click',()=>decide('approve'));$('#deny').addEventListener('click',()=>decide('deny'));
+$('#viewall').addEventListener('click',e=>{e.preventDefault();setView('audit')});
 
-function renderSummary(s){
-  const a=$('#audit');a.textContent='audit chain: '+(s.audit.valid?'valid':'BROKEN');a.className='chip '+(s.audit.valid?'ok':'bad');
-  const max=Math.max(1,...Object.values(s.totals));clear($('#bars'));
-  Object.entries(s.totals).forEach(([k,v])=>{$('#bars').append(el('span',null,k));const b=el('div','bar'),i=el('i');i.style.width=(v/max*100)+'%';i.style.background='var('+COLORS[k]+')';b.append(i);$('#bars').append(b,el('span','muted',String(v)))});
-  const top=$('#top');clear(top);
-  if(!s.top_findings.length){top.textContent='Nothing yet. Run an assessment.'}
-  s.top_findings.forEach(f=>{const r=el('div','f'),b=el('span','sev',f.severity);b.style.background='var('+COLORS[f.severity]+')';r.append(b,el('span',null,f.title),el('span','muted',f.tool));top.append(r)});
-  const p=$('#pending');clear(p);if(!s.pending.length)p.textContent='None.';
-  s.pending.forEach(x=>{p.append(el('div',null,x.tool+' — requested by '+x.user));const b=el('button','alt','Review');b.type='button';b.addEventListener('click',()=>{pendingId=x.request_id;$('#approval').hidden=false;add('assistant','Selected request '+x.request_id+' for approval.')});p.append(b)});
-  const r=$('#results');clear(r);if(!s.results.length)r.textContent='None yet.';
-  s.results.forEach(x=>{const row=el('div',null,'');row.append(el('span','tool',x.tool),el('span','muted',x.summary.slice(0,90)));
-    if(s.reports.includes(x.id)){[['HTML','html'],['MD','md']].forEach(([l,e])=>{const a=el('a',null,l);a.href='/reports/'+x.id+'.'+e;a.target='_blank';a.rel='noopener';a.style.marginLeft='8px';row.append(a)})}r.append(row)});
-  const t=$('#tools');clear(t);s.tools.forEach(x=>t.append(el('span','tool',x.name+' · '+x.tier)));
-}
-async function refresh(){try{const r=await fetch('/summary');if(r.ok)renderSummary(await r.json())}catch(e){}}
+function renderScan(a){const c=$('#scan');clear(c);if(!a||AREAS[VIEW].panel){c.hidden=true;return}c.hidden=false;
+ c.append(el('h2',null,'✔ Scan Complete'));const cols=el('div','cols'),l=el('div'),r=el('div');
+ l.append(el('h3',null,'Open Ports ('+a.services.length+')'));a.services.forEach(s=>{const k=el('div','kv');k.append(el('span',null,s.port),el('span','muted',s.service));l.append(k)});
+ r.append(el('h3',null,'Key Findings'));if(!a.findings.length)r.append(el('div','muted','No known issues matched.'));
+ a.findings.forEach(f=>{const k=el('div','kv'),s=el('span','sev '+f.severity);s.append(el('span','dot'),document.createTextNode(f.severity));k.append(s,el('span',null,f.title));r.append(k)});
+ cols.append(l,r);c.append(cols);
+ const rl=el('div','risk-line');rl.append(el('div',null,'⚠ Risk summary: '+SUMMARY.risk.label+' across saved results ('+SUMMARY.risk.score+'/100).'));
+ if(a.report_id){const g=el('a','go','View Full Report →');g.href='/reports/'+a.report_id+'.html';g.target='_blank';g.rel='noopener';rl.append(g)}c.append(rl);
+ if(a.recommendations.length){const rc=el('div','recs');rc.append(el('h3',null,'💡 Recommendations'));const ul=el('ul');a.recommendations.forEach(x=>ul.append(el('li',null,x)));rc.append(ul);c.append(rc)}}
+function renderSummary(s){SUMMARY=s;
+ const ok=s.audit.valid,pol=$('#policy');pol.textContent=ok?'✔ Policy: Compliant':'⚠ Audit chain broken';pol.className='pill '+(ok?'ok':'bad');
+ $('#auditline').textContent=(ok?'✔ ':'⚠ ')+'Audit Log: '+(ok?'all actions are recorded in a tamper-evident hash chain.':'the hash chain is BROKEN, investigate.');
+ const score=s.risk.score,arc=$('#arc');arc.setAttribute('stroke-dasharray',(score/100*302)+' 302');arc.setAttribute('stroke',score>=75?'#ef4444':score>=50?'#f97316':score>=25?'#facc15':'#22c55e');
+ $('#scoreTxt').textContent=score+'%';$('#scoreLbl').textContent=s.risk.label;
+ const lg=$('#legend');clear(lg);Object.entries(s.totals).slice(0,4).forEach(([k,v])=>{const d=el('div');const n=el('span','sev '+k);n.append(el('span','dot'),document.createTextNode(k[0].toUpperCase()+k.slice(1)));d.append(n,el('b',null,String(v)));lg.append(d)});
+ $('#netHost').textContent=s.assessment?s.assessment.host:'Lab server';
+ const act=$('#activity');clear(act);if(!s.results.length)act.textContent='No activity yet.';
+ s.results.slice(0,4).forEach(x=>{const d=el('div','act');d.append(el('i',null,'✓'),el('span',null,x.summary.slice(0,70)),el('time',null,ago(x.created_at)));act.append(d)});
+ s.pending.forEach(x=>{const d=el('div','act');d.append(el('i',null,'!'),el('span',null,x.tool+' waiting for approval'));const b=el('button','go','Review');b.type='button';b.addEventListener('click',()=>{pendingId=x.request_id;$('#approval').hidden=false;say('assistant','Selected the '+x.tool+' request from '+x.user+'. Enter the approver details and choose Approve or Deny.')});d.append(b);act.append(d)});
+ renderScan(s.assessment)}
+async function refresh(){try{const r=await fetch('/summary');if(r.ok){renderSummary(await r.json());if(AREAS[VIEW].panel)renderPanel(VIEW)}}catch(e){}}
 function showLogin(){$('#login').hidden=false;$('#app').hidden=true;$('#logout').hidden=true}
-async function whoami(){
-  const w=await (await fetch('/whoami')).json();loginMode=w.login_required;
-  $('#mode').textContent='mode: '+(loginMode?'login required':'demo');$('#mode').className='chip '+(loginMode?'ok':'bad');
-  $('#demo').hidden=loginMode;$('#token').hidden=loginMode;
-  if(loginMode&&!w.user){showLogin();return}
-  $('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=!loginMode;
-  $('#who').textContent=w.user?w.user+' ('+w.role+')':'';$('#approve').textContent=loginMode?'Approve as '+w.user:'Approve as lead_analyst';
-  refresh();
-}
+async function whoami(){const w=await (await fetch('/whoami')).json();loginMode=w.login_required;
+ $('#demo').hidden=loginMode;$('#token').hidden=loginMode;
+ if(loginMode&&!w.user){showLogin();return}
+ $('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=!loginMode;$('#who').textContent=w.user?'👤 '+w.user+' ('+w.role+')':'';
+ $('#approve').textContent=loginMode?'Approve as '+w.user:'Approve';refresh()}
 $('#login').addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value})});
-  $('#lp').value='';const d=await r.json();$('#lerr').textContent=r.ok?'':(d.error||'Login failed');if(r.ok)whoami()});
+ $('#lp').value='';const d=await r.json();$('#lerr').textContent=r.ok?'':(d.error||'Login failed');if(r.ok)whoami()});
 $('#logout').addEventListener('click',async()=>{await fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});whoami()});
-add('assistant','Assistant: Hello! Press a button or type "help". I only touch authorised lab targets and files in the evidence folders.');
+buildNav();setView('dashboard');
+say('assistant','Hello! I can scan authorized targets, assess vulnerabilities, investigate logs and files, and rank alerts. Pick an area on the left or type a request, for example "assess 10.50.0.12 port 8080". Every action is checked by the policy engine first.');
 whoami();setInterval(refresh,15000);
 </script></body></html>
