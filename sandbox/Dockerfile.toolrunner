@@ -8,13 +8,25 @@
 # =============================================================================
 FROM python:3.11-slim
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends nmap && \
+# nikto lives in Debian's non-free component, which is not enabled by
+# default — add it (alongside the existing deb822 sources) before installing.
+RUN echo "deb http://deb.debian.org/debian $(. /etc/os-release && echo "$VERSION_CODENAME") main contrib non-free non-free-firmware" \
+        > /etc/apt/sources.list.d/non-free.list && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends nmap nikto && \
     rm -rf /var/lib/apt/lists/*
+
+# cryptography: used by tls_check.py to parse certificates that the ssl
+# module itself won't decode for us while verify_mode is CERT_NONE (needed
+# so an untrusted/self-signed cert doesn't abort the connection).
+RUN pip install --no-cache-dir cryptography
 
 WORKDIR /app
 COPY nmap_adapter.py /app/nmap_adapter.py
 COPY web_check.py /app/web_check.py
+COPY nikto_adapter.py /app/nikto_adapter.py
+COPY dir_enum.py /app/dir_enum.py
+COPY tls_check.py /app/tls_check.py
 
 # No CMD — this container is invoked on-demand by the Tool Router via
 # `docker exec`, not run as a long-lived service.

@@ -132,6 +132,14 @@ def plan_for_finding(finding: dict[str, Any], n: int) -> dict[str, Any] | None:
                        finding.get("detail", ""), [], [],
                        "Run the web check again and confirm this finding is gone.", manual)
 
+    if kind == "disable_legacy_tls":
+        protocol = hint.get("protocol", "")
+        return _action(aid, f"Disable {protocol}", fid, "medium",
+                       finding.get("detail", ""), [], [],
+                       "Run the TLS check again; the protocol should no longer be accepted.",
+                       [f"nginx: ssl_protocols TLSv1.2 TLSv1.3;   Apache: SSLProtocol -all +TLSv1.2 +TLSv1.3",
+                        f"Then restart/reload the web server and confirm {protocol} is refused."])
+
     if kind == "enable_bruteforce_protection":
         return _action(
             aid, "Add brute-force protection", fid, "medium", finding.get("detail", ""), [], [],

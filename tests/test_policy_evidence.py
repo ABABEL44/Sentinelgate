@@ -224,7 +224,7 @@ def test_applying_a_remediation_needs_a_lead_analyst_approval(env):
 
 def test_settings_keys_and_disabled_tools_are_not_runnable(env):
     engine, _, _ = env
-    for tool in ("deny_unlisted_tools", "yara", "sqlmap", "nikto", "scapy", "does_not_exist"):
+    for tool in ("deny_unlisted_tools", "yara", "sqlmap", "scapy", "does_not_exist"):
         request = ToolRequest("u", "analyst", tool, [], "10.50.0.12", 8080)
         assert engine.evaluate(request).verdict == Verdict.DENY, tool
 

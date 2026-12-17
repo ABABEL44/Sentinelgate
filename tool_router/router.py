@@ -19,22 +19,24 @@ for path in (ROOT, ROOT / "policy"):
 
 from audit.audit_log import AuditLogger
 from policy_engine import PolicyEngine, ToolRequest, Verdict
-from tool_router.adapters import nmap_adapter, web_check_adapter
-from analysis import web_findings
+from tool_router.adapters import (dir_enum_adapter, nikto_adapter, nmap_adapter,
+                                  tls_check_adapter, web_check_adapter)
+from analysis import dir_findings, nikto_findings, tls_findings, web_findings
 from tool_router import native
 from tool_router.artifacts import STORE as ARTIFACT_STORE
 from tool_router.attestation import DockerSandboxAttestor, SandboxAttestationError
 from tool_router.sanitizer import sanitize_tool_output
 
 ADAPTERS = {"nmap": nmap_adapter.execute, "nmap_aggressive": nmap_adapter.execute,
-            "web_check": web_check_adapter.execute}
+            "web_check": web_check_adapter.execute, "nikto": nikto_adapter.execute,
+            "dir_enum": dir_enum_adapter.execute, "tls_check": tls_check_adapter.execute}
 AUDIT = AuditLogger()
 
 # Per-call context (engine, approver, id of the result that was saved). A
 # ContextVar keeps ``_execute(request)`` a one-argument function.
 _CTX: contextvars.ContextVar[dict | None] = contextvars.ContextVar("router_ctx", default=None)
 SCAN_TOOLS = native.SCAN_TOOLS
-NETWORK_RESULT_TOOLS = native.SCAN_TOOLS + ("web_check",)
+NETWORK_RESULT_TOOLS = native.SCAN_TOOLS + ("web_check", "nikto", "dir_enum", "tls_check")
 MAX_SAVED_SCAN_CHARS = 200_000
 
 
@@ -146,24 +148,56 @@ def _execute(request: ToolRequest) -> str:
         raw = adapter(request)
         if request.tool in NETWORK_RESULT_TOOLS and not raw.startswith("ERROR:"):
             try:
-                target = {"host": request.target_host, "port": request.target_port}
-                if request.tool == "web_check":
-                    parsed = web_findings.parse(raw)
-                    if parsed is None:
-                        return "ERROR: web check returned unreadable output"
-                    data = {"scanner": "web_check", "output": raw[:MAX_SAVED_SCAN_CHARS],
-                            "findings": web_findings.findings_from_web(parsed)}
-                    _save(request, target, f"Web check of {request.target_host}:{request.target_port}", data)
-                    return sanitize_tool_output(
-                        f"Web check of {request.target_host}:{request.target_port}: {len(data['findings'])} finding(s).\n"
-                        + "\n".join(f"  [{f['severity'].upper()}] {f['id']} {f['title']}" for f in data["findings"][:8]))
-                _save(request, target, f"Nmap scan of {request.target_host}:{request.target_port}",
-                      {"scanner": "nmap", "output": raw[:MAX_SAVED_SCAN_CHARS]})
+                return _save_network_result(request, raw)
             except Exception as exc:  # saving is best effort for scans
                 return sanitize_tool_output(raw) + f"\n(note: result could not be saved: {exc})"
         return sanitize_tool_output(raw)
     except Exception as exc:  # adapters are an isolation boundary
         return f"ERROR: adapter execution failed: {exc}"
+
+
+def _save_network_result(request: ToolRequest, raw: str) -> str:
+    """Parse, save and summarise the output of a network/web scanning tool."""
+    target = {"host": request.target_host, "port": request.target_port}
+    label = f"{request.target_host}:{request.target_port}"
+
+    if request.tool == "web_check":
+        parsed = web_findings.parse(raw)
+        if parsed is None:
+            return "ERROR: web check returned unreadable output"
+        data = {"scanner": "web_check", "output": raw[:MAX_SAVED_SCAN_CHARS],
+                "findings": web_findings.findings_from_web(parsed)}
+        summary = f"Web check of {label}"
+
+    elif request.tool == "nikto":
+        parsed = nikto_findings.parse_and_assess(raw, target=label)
+        data = {"scanner": "nikto", "output": raw[:MAX_SAVED_SCAN_CHARS], "findings": parsed["findings"]}
+        summary = f"Nikto scan of {label}"
+
+    elif request.tool == "dir_enum":
+        parsed = dir_findings.json_loads_or_none(raw)
+        if parsed is None:
+            return "ERROR: directory scan returned unreadable output"
+        data = {"scanner": "dir_enum", "output": raw[:MAX_SAVED_SCAN_CHARS],
+                "findings": dir_findings.findings_from_dir_enum(parsed)}
+        summary = f"Directory scan of {label}"
+
+    elif request.tool == "tls_check":
+        parsed = dir_findings.json_loads_or_none(raw)
+        if parsed is None:
+            return "ERROR: TLS check returned unreadable output"
+        data = {"scanner": "tls_check", "output": raw[:MAX_SAVED_SCAN_CHARS],
+                "findings": tls_findings.findings_from_tls(parsed)}
+        summary = f"TLS check of {label}"
+
+    else:
+        _save(request, target, f"Nmap scan of {label}", {"scanner": "nmap", "output": raw[:MAX_SAVED_SCAN_CHARS]})
+        return sanitize_tool_output(raw)
+
+    _save(request, target, summary, data)
+    return sanitize_tool_output(
+        f"{summary}: {len(data['findings'])} finding(s).\n"
+        + "\n".join(f"  [{f['severity'].upper()}] {f['id']} {f['title']}" for f in data["findings"][:8]))
 
 
 def _derived_scope_problem(request: ToolRequest, engine: PolicyEngine) -> str | None:

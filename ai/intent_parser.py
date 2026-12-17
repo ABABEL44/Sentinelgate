@@ -141,6 +141,13 @@ class IntentParser:
         if ("web" in words or "headers" in words) and self._extract_target(text):
             return done("web_check", "web_check", target=self._extract_target(text),
                         ports=self._extract_ports(text))
+        if (words & {"nikto"} or (words & {"vulnerabilities", "vulns"} and "web" in words)) and self._extract_target(text):
+            return done("nikto", "nikto", target=self._extract_target(text), ports=self._extract_ports(text))
+        if (words & {"directories", "directory", "paths", "dirbuster", "gobuster", "dirb"}
+                or ("discovery" in words and "content" in words)) and self._extract_target(text):
+            return done("dir_enum", "dir_enum", target=self._extract_target(text), ports=self._extract_ports(text))
+        if (words & {"tls", "ssl", "certificate", "cert", "https"}) and self._extract_target(text):
+            return done("tls_check", "tls_check", target=self._extract_target(text), ports=self._extract_ports(text))
         if words & {"alert", "alerts", "wazuh"}:
             return done("alert_triage", "alert_triage", path=path)
         if words & {"log", "logs", "brute", "forensic", "forensics", "timeline"} or (

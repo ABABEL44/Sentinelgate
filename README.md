@@ -48,14 +48,19 @@ DENY                 ALLOW_PENDING_APPROVAL       ALLOW
 |---|---|---|
 | Penetration testing | Scan an authorized sandbox target for open ports and service versions (Nmap in Docker) | `nmap` |
 | Vulnerability assessment | Match scan banners to a curated CVE list, rate severity, flag risky exposed services, and compare before/after to verify a fix | `vuln_assess` |
+| Web checks | One safe GET inside the sandbox: missing security headers, version banners, cookie flags, directory listing, robots.txt | `web_check` |
+| Web server scan (Nikto) | Runs the real `nikto` scanner against an authorized target: outdated server software, default/dangerous files, misconfigurations | `nikto` |
+| Directory/content discovery | Checks a fixed list of ~30 common sensitive paths (`.git/`, `.env`, admin panels, backups, etc.) with plain GET requests — no fuzzing, no payloads | `dir_enum` |
+| TLS/SSL check | Normal TLS handshake plus a legacy-protocol probe: certificate expiry/self-signed/hostname mismatch, and whether SSLv3/TLSv1/TLSv1.1 are still accepted | `tls_check` |
 | Digital forensics | Analyze SSH `auth.log` and Keycloak JSON logs (brute force, success after failures, spraying, timeline, IOCs); static file triage (hashes, entropy, indicators, never executed) | `log_analyze`, `file_triage` |
 | Threat detection | Rank Wazuh `alerts.json` by level, custom lab rules and MITRE tags | `alert_triage` |
 | Remediation | Fix plans with commands, rollback and verification steps; an approved plan is **exported as a script** that only prints commands until a human sets `DRY_RUN=0` | `remediation_plan`, `remediation_apply` |
-| Web checks | One safe GET inside the sandbox: missing security headers, version banners, cookie flags, directory listing, robots.txt | `web_check` |
 | Reporting | Markdown + HTML report with a plain-language summary (optional AI), findings, evidence hashes, IOCs (defanged), timeline, audit status, limitations | `report` |
 
-Try it in the chat page: `assess 10.50.0.12 port 8080`, `analyze samples/auth.log`, `triage file samples/suspicious_demo.sh`, `triage alerts samples/alerts.json`.
+Try it in the chat page: `assess 10.50.0.12 port 8080`, `nikto scan 10.50.0.12 port 8080`, `scan directories on 10.50.0.12 port 8080`, `tls check 10.50.0.12 port 8080`, `analyze samples/auth.log`, `triage file samples/suspicious_demo.sh`, `triage alerts samples/alerts.json`.
 Sample evidence lives in `sample_data/evidence/` (documentation IP ranges only). Put your own files in `evidence/` (git-ignored).
+
+**What this project will not add:** every tool above is read-only reconnaissance or assessment — it observes and reports, it never attacks. This project does not include, and will not add, active exploitation tooling: no Metasploit-style exploit modules, no active SQL-injection (SQLMap-style), no credential brute-forcing (Hydra-style), no payload/shellcode generation, and no raw packet crafting. `sqlmap` and `scapy` tool entries exist in the policy file only to be explicitly **disabled** — a record of what is deliberately kept out, not a roadmap item.
 
 Tool kinds in the policy: `network` (needs a scope entry), `evidence` (one file inside an approved evidence folder, no `..`, no symlink escapes, size cap), `derived` (works on saved results by id; the original scan target is re-checked against scope).
 
@@ -154,7 +159,10 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 
 - The audit log is tamper-evident, not immutable. Copy it to protected or write-once storage for real use.
 - Login is for a single local server (in-memory sessions, no HTTPS, no MFA). Without any account the API is in demo mode and trusts the client's claimed role. Put it behind HTTPS and a real identity provider before any wider use.
-- Only the Nmap sandbox adapter exists; analysis tools run in-process on files the policy approved.
+- Nmap, Nikto, directory/content discovery and the TLS/SSL check are the sandbox adapters that exist; other analysis tools run in-process on files the policy approved.
+- Nikto and directory/content discovery send many requests to the target and are noticeably noisier and slower than the other tools — expect them to take longer and to be easy for the target to notice/log.
+- Directory/content discovery uses a small, fixed wordlist of common sensitive paths; it is not configurable and will miss anything outside that list. It is a quick triage check, not a substitute for a full wordlist-based scan.
+- The TLS legacy-protocol probe can under-report: if the local OpenSSL build has a protocol (e.g. SSLv3) compiled out entirely, the probe cannot test for it and will not flag the server as accepting it even if the server actually does.
 - CVE matching uses version banners and a small curated list. Distributions back-port fixes, so every match needs confirmation.
 - File triage is static and heuristic: "no indicators found" does not prove a file is safe.
 - `remediation_apply` never changes a host; it exports a reviewed script for a human to run.
