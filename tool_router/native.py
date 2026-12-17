@@ -134,7 +134,8 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         return NativeResult(text, data, text.splitlines()[0], first)
 
     if tool == "remediation_plan":
-        records = _load(store, ids, ("vuln_assess", "log_analyze", "file_triage", "alert_triage", "web_check"))
+        records = _load(store, ids, ("vuln_assess", "log_analyze", "file_triage", "alert_triage",
+                                      "web_check", "nikto", "dir_enum", "tls_check"))
         findings = gather_findings(records)
         plan = remediation.build_plan(findings)
         data = {"plan": plan, "sources": [r["id"] for r in records], "finding_count": len(findings)}
@@ -144,7 +145,7 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         return NativeResult(text, data, text.splitlines()[0])
 
     if tool == "report":
-        records = _load(store, ids, NATIVE_TOOLS[:4] + ("web_check", "remediation_plan"))
+        records = _load(store, ids, NATIVE_TOOLS[:4] + ("web_check", "nikto", "dir_enum", "tls_check", "remediation_plan"))
         items = [r for r in records if r["tool"] != "remediation_plan"]
         plan = next((r["data"]["plan"] for r in records if r["tool"] == "remediation_plan"), None)
         verification = next((r["data"]["verification"] for r in items if r["data"].get("verification")), None)

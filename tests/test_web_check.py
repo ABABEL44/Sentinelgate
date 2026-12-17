@@ -63,10 +63,17 @@ def test_web_check_through_router_and_assessment(env, monkeypatch):  # noqa: F81
                        "root": {"status": 200, "headers": [["Server", "Werkzeug/3.0.1"]], "body_sample": "hi"},
                        "robots": {"status": 404}})
     monkeypatch.setitem(router.ADAPTERS, "web_check", lambda request: page)
+    nikto_report = "+ Target IP: 10.50.0.12\n+ /admin/: Admin login page/section found.\n"
+    dir_page = json.dumps({"target": "10.50.0.12", "port": 8080,
+                           "results": [{"path": "/.git/HEAD", "status": 200, "content_type": "text/plain"}]})
+    monkeypatch.setitem(router.ADAPTERS, "nikto", lambda request: nikto_report)
+    monkeypatch.setitem(router.ADAPTERS, "dir_enum", lambda request: dir_page)
     out = call(engine, queue, "analyst", "web_check", host="10.50.0.12", port=8080)
     assert out["artifact_id"] and "finding(s)" in out["output"]
     assert call(engine, queue, "analyst", "web_check", host="8.8.8.8", port=80)["decision"] == "deny"
     result = workflows.run_assessment(engine, queue, user="u", role="analyst", host="10.50.0.12", port=8080)
     assert [s["step"] for s in result["steps"]] == ["scan", "vulnerability assessment", "web check",
-                                                    "remediation plan", "report"]
-    assert "Web hardening" in store.get(result["report_id"])["data"]["markdown"]
+                                                    "directory scan", "nikto scan", "remediation plan", "report"]
+    report_md = store.get(result["report_id"])["data"]["markdown"]
+    assert "Web hardening" in report_md
+    assert "Admin login page" in report_md and ".git/HEAD" in report_md

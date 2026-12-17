@@ -39,15 +39,21 @@ jobs:
           python tool_router/router.py > router-output.txt
           cat router-output.txt
           grep -q "Nmap scan report" router-output.txt
-      - name: Run the full assessment workflow (scan, CVE match, plan, report)
+      - name: Run the full assessment workflow (scan, CVE match, recon, plan, report)
         run: |
           python -m tool_router.workflows assess 10.50.0.12 8080 | tee workflow-output.txt
           grep -q "audit chain: valid" workflow-output.txt
           grep -q "web check: allow" workflow-output.txt
           grep -q "Content-Security-Policy" workflow-output.txt || grep -q "Web check of" workflow-output.txt
+          grep -q "directory scan: allow" workflow-output.txt
+          grep -q "nikto scan: allow" workflow-output.txt
           ls reports/
           grep -q "Executive summary" reports/*.md
           grep -q "Limitations" reports/*.html
+      - name: Run a TLS check through the router (port 443 path)
+        run: |
+          python -m tool_router.workflows assess 10.50.0.12 443 | tee tls-output.txt || true
+          grep -q "TLS check:" tls-output.txt
       - name: Tear down the sandbox
         if: always()
         run: docker compose -f sandbox/docker-compose.sandbox.yml down --volumes

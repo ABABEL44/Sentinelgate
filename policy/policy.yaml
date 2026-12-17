@@ -148,11 +148,23 @@ tools:
     allowed_params: ["artifact_ids"]
     risk_tier: high      # a lead_analyst must approve every time
 
-  nikto:
-    enabled: false       # planned: no adapter is written yet
+  nikto:                 # web vulnerability/misconfiguration scanner (read-only probes)
+    enabled: true
     binary: "/usr/bin/nikto"
-    allowed_flags: ["-h", "-p", "-Tuning"]
+    allowed_flags: ["-Tuning"]   # -h/-p come from target_host/target_port, not flags
     risk_tier: medium
+
+  dir_enum:               # content discovery: a fixed, built-in list of common paths
+    enabled: true
+    binary: "python3"     # runs sandbox/dir_enum.py in the toolrunner container
+    allowed_flags: []
+    risk_tier: medium
+
+  tls_check:               # passive TLS/SSL handshake + certificate check
+    enabled: true
+    binary: "python3"     # runs sandbox/tls_check.py in the toolrunner container
+    allowed_flags: []
+    risk_tier: low
 
   sqlmap:
     enabled: false       # planned: no adapter is written yet
