@@ -13,6 +13,17 @@ def fake(monkeypatch, runner_nets, target_nets=("sandbox_sandbox-net",), net=NET
             return [net]
         name = args[1]
         nets = runner_nets if name == "toolrunner" else target_nets
+        if name == "toolrunner":
+            return [{
+                "NetworkSettings": {"Networks": {n: {} for n in nets}},
+                "Config": {"User": "10001:10001"},
+                "HostConfig": {
+                    "ReadonlyRootfs": True,
+                    "CapDrop": ["ALL"],
+                    "SecurityOpt": ["no-new-privileges:true"],
+                    "PidsLimit": 128,
+                },
+            }]
         return [{"NetworkSettings": {"Networks": {n: {} for n in nets}}}]
     monkeypatch.setattr(DockerSandboxAttestor, "_docker", _docker)
 
@@ -48,4 +59,33 @@ def test_target_must_stay_isolated(monkeypatch):
 def test_non_internal_network_still_refused(monkeypatch):
     fake(monkeypatch, ["sandbox_sandbox-net"], net={**NET, "Internal": False})
     with pytest.raises(SandboxAttestationError, match="not internal"):
+        DockerSandboxAttestor(lan_mode=False).attest()
+
+
+@pytest.mark.parametrize(
+    "field,value,match",
+    [
+        ("User", "0:0", "non-root"),
+        ("ReadonlyRootfs", False, "read-only"),
+        ("CapDrop", [], "drop all Linux capabilities"),
+        ("SecurityOpt", [], "no-new-privileges"),
+        ("PidsLimit", 0, "PID limit"),
+        ("PidsLimit", 129, "PID limit"),
+    ],
+)
+def test_runtime_hardening_is_attested(monkeypatch, field, value, match):
+    fake(monkeypatch, ["sandbox_sandbox-net"])
+    original = DockerSandboxAttestor._inspect_container
+
+    def inspect(self, container):
+        result = original(self, container)
+        if container == "toolrunner":
+            if field == "User":
+                result["Config"]["User"] = value
+            else:
+                result["HostConfig"][field] = value
+        return result
+
+    monkeypatch.setattr(DockerSandboxAttestor, "_inspect_container", inspect)
+    with pytest.raises(SandboxAttestationError, match=match):
         DockerSandboxAttestor(lan_mode=False).attest()
