@@ -83,14 +83,14 @@ CLI: `python -m tool_router.workflows assess 10.50.0.12 8080` (needs the sandbox
 
 ## Accounts and login
 
-Until you create an account the API runs in **demo mode** (the client claims its own user and role; fine for a local lab only). Create accounts to turn real login on:
+Normal API startup now **refuses to start until at least one account exists**. Create an analyst and a separate approver account before launching it:
 
 ```bash
 python -m api.auth add jane analyst
 python -m api.auth add boss lead_analyst
 ```
 
-Then the role comes from the account (scrypt-hashed passwords in `data/users.json`, git-ignored), sessions use an HttpOnly SameSite=Strict cookie, repeated wrong passwords are throttled, and nobody can approve their own high-risk request. Pending approvals are saved to `data/approvals.json` so a restart does not lose them.
+Roles come from the account (scrypt-hashed passwords in `data/users.json`, git-ignored), sessions use an HttpOnly, SameSite=Strict cookie, repeated wrong passwords are throttled, and nobody can approve their own high-risk request. Only a logged-in `lead_analyst` account can approve or deny; client-supplied usernames and tokens are ignored. Pending approvals are saved to `data/approvals.json` so a restart does not lose them.\n\nFor isolated local UI demonstrations only, set `SECURE_AI_DEMO_MODE=1` before starting the API. In this mode clients can claim analyst identities, but **approval and denial are disabled**. Never use demo mode for shared or remote access. If the API is served behind HTTPS, set `SECURE_AI_SECURE_COOKIE=1` so browsers only send the session cookie over TLS; do not set it for plain HTTP localhost.
 
 ## Scanning your own LAN (optional)
 
@@ -135,7 +135,7 @@ You should see the Policy Engine's `allow` decision followed by real Nmap output
 Optional chat interface:
 
 ```bash
-python api/server.py           # http://127.0.0.1:8081
+python -m api.auth add jane analyst\npython -m api.auth add boss lead_analyst\npython api/server.py           # http://127.0.0.1:8081
 ```
 
 Without a key it uses a safe deterministic parser. To use an OpenAI model instead, set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in the server environment. The key never reaches the browser, and the model can only propose; the policy still decides.
@@ -144,7 +144,7 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 
 - A request never reaches Nmap without an explicit `ALLOW` from the Policy Engine.
 - Denied requests (wrong scope, wrong role, forbidden flag) never touch the adapter.
-- High-tier requests sit in the approval queue until a `lead_analyst` approves them with a token; other roles are refused.
+- High-tier requests sit in the approval queue until an authenticated `lead_analyst` session approves them; client-supplied approver tokens are not accepted.
 - The audit chain stays valid when many requests are logged at once, and tampering is detected.
 - The API is local only, accepts JSON only (blocks cross-site form posts) and rejects foreign `Host` headers (blocks DNS rebinding).
 - Tool output with prompt-injection phrases is filtered before it can reach a model.
@@ -158,7 +158,7 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 ## Known gaps (by design at this stage)
 
 - The audit log is tamper-evident, not immutable. Copy it to protected or write-once storage for real use.
-- Login is for a single local server (in-memory sessions, no HTTPS, no MFA). Without any account the API is in demo mode and trusts the client's claimed role. Put it behind HTTPS and a real identity provider before any wider use.
+- Login is for a single local server (in-memory sessions, no built-in HTTPS termination, no MFA or external identity provider). Run it on localhost or behind a properly configured TLS-terminating reverse proxy, set `SECURE_AI_SECURE_COOKIE=1` when using HTTPS, and consider an external identity provider before wider deployment.
 - Nmap, Nikto, directory/content discovery and the TLS/SSL check are the sandbox adapters that exist; other analysis tools run in-process on files the policy approved.
 - Nikto and directory/content discovery send many requests to the target and are noticeably noisier and slower than the other tools — expect them to take longer and to be easy for the target to notice/log.
 - Directory/content discovery uses a small, fixed wordlist of common sensitive paths; it is not configurable and will miss anything outside that list. It is a quick triage check, not a substitute for a full wordlist-based scan.
@@ -172,3 +172,9 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 ## License and use
 
 Lab and learning use only. Run it against systems you own or are explicitly authorized to test.
+
+## Repository safeguards
+
+The CI workflow runs the test matrix on Python 3.11–3.13, builds and exercises the isolated Docker sandbox, and audits declared Python dependencies with `pip-audit`. GitHub Actions are pinned to immutable commit SHAs. Dependency ranges remain intentionally expressed in `requirements.txt`; review dependency-audit findings and update the compatible ranges when needed.
+
+For the repository itself, enable a GitHub ruleset or branch protection for `main` with pull requests required, at least one approval from someone other than the author, stale approvals dismissed after new commits, and the CI checks required before merge. The connected GitHub integration used for this change cannot administer branch protection settings, so a repository owner must enable those controls in **Settings → Rules → Rulesets** (or **Settings → Branches**).
