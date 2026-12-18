@@ -128,6 +128,15 @@ class DockerSandboxAttestor:
                 )
 
         allowed_runner = {self.expected.network} | ({self.expected.lan_network} if self.lan_mode else set())
+        runner_nets = self._attached_networks(self.expected.toolrunner)
+        if runner_nets != allowed_runner:
+            raise SandboxAttestationError(
+                f"Tool runner networks are {sorted(runner_nets)}, expected {sorted(allowed_runner)}"
+                + ("" if self.lan_mode else " (set SANDBOX_LAN_MODE=1 only if you intend to scan your LAN)"))
+        target_nets = self._attached_networks(self.expected.target)
+        if target_nets != {self.expected.network}:
+            raise SandboxAttestationError(f"Target must only be on the sandbox network, found {sorted(target_nets)}")
+
         runner_config = self._inspect_container(self.expected.toolrunner)
         config = runner_config.get("Config") or {}
         host = runner_config.get("HostConfig") or {}
@@ -141,13 +150,4 @@ class DockerSandboxAttestor:
             raise SandboxAttestationError("Tool runner must enable no-new-privileges")
         if not isinstance(host.get("PidsLimit"), int) or host.get("PidsLimit") < 1 or host.get("PidsLimit") > 128:
             raise SandboxAttestationError("Tool runner must enforce a PID limit of 128 or lower")
-        runner_nets = self._attached_networks(self.expected.toolrunner)
-        if runner_nets != allowed_runner:
-            raise SandboxAttestationError(
-                f"Tool runner networks are {sorted(runner_nets)}, expected {sorted(allowed_runner)}"
-                + ("" if self.lan_mode else " (set SANDBOX_LAN_MODE=1 only if you intend to scan your LAN)"))
-        target_nets = self._attached_networks(self.expected.target)
-        if target_nets != {self.expected.network}:
-            raise SandboxAttestationError(f"Target must only be on the sandbox network, found {sorted(target_nets)}")
-
         return self.expected
