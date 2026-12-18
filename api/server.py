@@ -8,7 +8,6 @@ PolicyEngine + ApprovalQueue.
 
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import secrets
@@ -46,11 +45,9 @@ APPROVERS = {
     "lead_analyst": "lead_analyst",
 }
 
-# Demo authentication boundary.
-# Replace with real identity/JWT/mTLS authentication in production.
-APPROVER_TOKENS = {
-    "lead_analyst": "CHANGE-ME-APPROVER-TOKEN",
-}
+# Demo identity is opt-in and must never be used for approvals.
+# Normal startup requires at least one provisioned account.
+DEMO_MODE = os.environ.get("SECURE_AI_DEMO_MODE") == "1"
 
 CHAT_PAGE = (ROOT / "api" / "static" / "chat.html").read_text(encoding="utf-8")
 
@@ -73,9 +70,8 @@ class APIHandler(BaseHTTPRequestHandler):
         return host in ALLOWED_HOSTS
 
     # -- identity ---------------------------------------------------------
-    # Once at least one account exists, login is required and the role comes
-    # from the account. With no accounts the server runs in open "demo" mode
-    # (user and role are claimed by the client): fine for a local lab only.
+    # Real accounts are mandatory unless an operator explicitly opts into
+    # local demo mode. Demo mode never grants approval authority.
 
     def _session_token(self) -> str | None:
         return parse_cookie(self.headers.get("Cookie"))
@@ -85,6 +81,9 @@ class APIHandler(BaseHTTPRequestHandler):
 
     def _need_login(self) -> bool:
         """True (and a 401 is sent) when login is required but missing."""
+        if not USERS.enabled() and not DEMO_MODE:
+            self._send_json(503, {"error": "authentication_not_configured", "detail": "Create an account with: python -m api.auth add <username> <role>"})
+            return True
         if USERS.enabled() and self._session() is None:
             self._send_json(401, {"error": "login_required"})
             return True
@@ -93,7 +92,9 @@ class APIHandler(BaseHTTPRequestHandler):
     def _identity(self, data: dict) -> tuple[str, str]:
         if USERS.enabled():
             return self._session() or (None, None)  # session may expire between checks
-        return data.get("user"), data.get("role")
+        if DEMO_MODE:
+            return data.get("user"), data.get("role")
+        return None, None
 
     def _read_json(self) -> dict:
         # Requiring a JSON content type forces browsers to send a CORS
@@ -268,18 +269,12 @@ class APIHandler(BaseHTTPRequestHandler):
         )
 
     def _authenticated_approver(self, data: dict) -> tuple[str, str] | None:
-        if USERS.enabled():  # real accounts: the logged-in person is the approver
-            return self._session()
-        user = data.get("approver_user")
-        token = data.get("approver_token")
-        expected = APPROVER_TOKENS.get(user) if isinstance(user, str) else None
-        role = APPROVERS.get(user) if isinstance(user, str) else None
-
-        if expected is None or role is None or not isinstance(token, str):
+        # Only a real, authenticated lead_analyst account may approve.
+        # Client-supplied identity and token fields are never accepted.
+        session = self._session() if USERS.enabled() else None
+        if session is None or session[1] != "lead_analyst":
             return None
-        if not hmac.compare_digest(token, expected):
-            return None
-        return user, role
+        return session
 
     @staticmethod
     def _chat_fields(data: dict) -> tuple[str, str, str]:
@@ -341,7 +336,7 @@ class APIHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800")
+            self.send_header("Set-Cookie", f"session={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -543,7 +538,7 @@ class APIHandler(BaseHTTPRequestHandler):
 
         if path == "/whoami":
             session = self._session()
-            self._send_json(200, {"login_required": USERS.enabled(),
+            self._send_json(200, {"login_required": USERS.enabled() or not DEMO_MODE,
                                   "user": session[0] if session else None,
                                   "role": session[1] if session else None})
             return
@@ -626,6 +621,11 @@ class APIHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    if not USERS.enabled() and not DEMO_MODE:
+        print("Refusing to start: no user accounts configured. Create one with: python -m api.auth add <username> <role>")
+        print("For isolated local demos only, set SECURE_AI_DEMO_MODE=1; approvals remain disabled.")
+        return
+
     server = ThreadingHTTPServer(
         ("127.0.0.1", 8081),
         APIHandler,
