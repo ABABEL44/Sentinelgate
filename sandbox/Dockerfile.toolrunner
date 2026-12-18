@@ -19,7 +19,7 @@ RUN echo "deb http://deb.debian.org/debian $(. /etc/os-release && echo "$VERSION
 # cryptography: used by tls_check.py to parse certificates that the ssl
 # module itself won't decode for us while verify_mode is CERT_NONE (needed
 # so an untrusted/self-signed cert doesn't abort the connection).
-RUN pip install --no-cache-dir cryptography
+RUN pip install --no-cache-dir 'cryptography>=50.0.0,<51'
 
 RUN groupadd --system --gid 10001 toolrunner && \
     useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin toolrunner
