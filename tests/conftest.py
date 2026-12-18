@@ -55,3 +55,10 @@ def api_server():
     httpd.shutdown()
     thread.join(timeout=3)
     httpd.server_close()
+
+
+@pytest.fixture(autouse=True)
+def enable_demo_mode_for_legacy_api_tests(monkeypatch):
+    # Tests that exercise the legacy unauthenticated API explicitly use the
+    # isolated demo identity. Individual security tests can override this.
+    monkeypatch.setattr(server, "DEMO_MODE", True)
