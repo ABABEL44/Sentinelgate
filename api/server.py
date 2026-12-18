@@ -48,6 +48,7 @@ APPROVERS = {
 # Demo identity is opt-in and must never be used for approvals.
 # Normal startup requires at least one provisioned account.
 DEMO_MODE = os.environ.get("SECURE_AI_DEMO_MODE") == "1"
+SECURE_COOKIE = os.environ.get("SECURE_AI_SECURE_COOKIE") == "1"
 
 CHAT_PAGE = (ROOT / "api" / "static" / "chat.html").read_text(encoding="utf-8")
 
@@ -336,7 +337,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", f"session={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800")
+            cookie_secure = "; Secure" if SECURE_COOKIE else ""
+            self.send_header("Set-Cookie", f"session={token}; HttpOnly{cookie_secure}; SameSite=Strict; Path=/; Max-Age=28800")
             self.end_headers()
             self.wfile.write(body)
             return
