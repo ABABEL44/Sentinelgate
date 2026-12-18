@@ -148,6 +148,9 @@ class IntentParser:
             return done("dir_enum", "dir_enum", target=self._extract_target(text), ports=self._extract_ports(text))
         if (words & {"tls", "ssl", "certificate", "cert", "https"}) and self._extract_target(text):
             return done("tls_check", "tls_check", target=self._extract_target(text), ports=self._extract_ports(text))
+        if (words & {"pcap", "packet", "packets", "capture", "wireshark", "tcpdump", "traffic"}
+                or (path and path.lower().endswith((".pcap", ".pcapng")))):
+            return done("pcap_analyze", "pcap_analyze", path=path)
         if words & {"alert", "alerts", "wazuh"}:
             return done("alert_triage", "alert_triage", path=path)
         if words & {"log", "logs", "brute", "forensic", "forensics", "timeline"} or (
@@ -165,7 +168,7 @@ class IntentParser:
         import re
 
         match = re.search(
-            r"(?<![\w/.-])((?:[\w-]+/)*[\w][\w.-]*\.(?:log|json|txt|sh|py|ps1|exe|bin|csv|php|js|bat|dll|zip|doc|docx|pdf))\b",
+            r"(?<![\w/.-])((?:[\w-]+/)*[\w][\w.-]*\.(?:log|json|txt|sh|py|ps1|exe|bin|csv|php|js|bat|dll|zip|doc|docx|pdf|pcap|pcapng))\b",
             text,
         )
         return match.group(1) if match else None

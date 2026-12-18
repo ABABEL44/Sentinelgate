@@ -124,6 +124,12 @@ tools:
     allowed_params: ["path"]
     risk_tier: low
 
+  pcap_analyze:          # static packet-capture analysis; the file is only ever read
+    enabled: true
+    kind: evidence
+    allowed_params: ["path"]
+    risk_tier: low
+
   vuln_assess:           # match a saved scan against the local CVE data
     enabled: true
     kind: derived
