@@ -19,7 +19,10 @@ RUN echo "deb http://deb.debian.org/debian $(. /etc/os-release && echo "$VERSION
 # cryptography: used by tls_check.py to parse certificates that the ssl
 # module itself won't decode for us while verify_mode is CERT_NONE (needed
 # so an untrusted/self-signed cert doesn't abort the connection).
-RUN pip install --no-cache-dir cryptography
+RUN pip install --no-cache-dir 'cryptography>=50.0.0,<51'
+
+RUN groupadd --system --gid 10001 toolrunner && \
+    useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin toolrunner
 
 WORKDIR /app
 COPY nmap_adapter.py /app/nmap_adapter.py
@@ -27,6 +30,9 @@ COPY web_check.py /app/web_check.py
 COPY nikto_adapter.py /app/nikto_adapter.py
 COPY dir_enum.py /app/dir_enum.py
 COPY tls_check.py /app/tls_check.py
+
+RUN chown -R 10001:10001 /app
+USER 10001:10001
 
 # No CMD — this container is invoked on-demand by the Tool Router via
 # `docker exec`, not run as a long-lived service.
