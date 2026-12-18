@@ -36,11 +36,15 @@ class DockerSandboxAttestor:
         # on the tool runner makes attestation fail.
         self.lan_mode = os.environ.get("SANDBOX_LAN_MODE") == "1" if lan_mode is None else lan_mode
 
-    def _attached_networks(self, container: str) -> set[str]:
+    def _inspect_container(self, container: str) -> dict:
         data = self._docker("inspect", container)
         if not isinstance(data, list) or not data or not isinstance(data[0], dict):
             raise SandboxAttestationError(f"Could not inspect container {container}")
-        nets = (data[0].get("NetworkSettings") or {}).get("Networks") or {}
+        return data[0]
+
+    def _attached_networks(self, container: str) -> set[str]:
+        data = self._inspect_container(container)
+        nets = (data.get("NetworkSettings") or {}).get("Networks") or {}
         return set(nets)
 
     def _docker(self, *args: str) -> object:
@@ -124,6 +128,19 @@ class DockerSandboxAttestor:
                 )
 
         allowed_runner = {self.expected.network} | ({self.expected.lan_network} if self.lan_mode else set())
+        runner_config = self._inspect_container(self.expected.toolrunner)
+        config = runner_config.get("Config") or {}
+        host = runner_config.get("HostConfig") or {}
+        if config.get("User") != "10001:10001":
+            raise SandboxAttestationError("Tool runner must run as non-root user 10001:10001")
+        if host.get("ReadonlyRootfs") is not True:
+            raise SandboxAttestationError("Tool runner root filesystem must be read-only")
+        if "ALL" not in (host.get("CapDrop") or []):
+            raise SandboxAttestationError("Tool runner must drop all Linux capabilities")
+        if not any("no-new-privileges" in item for item in (host.get("SecurityOpt") or [])):
+            raise SandboxAttestationError("Tool runner must enable no-new-privileges")
+        if not isinstance(host.get("PidsLimit"), int) or host.get("PidsLimit") > 128:
+            raise SandboxAttestationError("Tool runner must enforce a PID limit of 128 or lower")
         runner_nets = self._attached_networks(self.expected.toolrunner)
         if runner_nets != allowed_runner:
             raise SandboxAttestationError(
