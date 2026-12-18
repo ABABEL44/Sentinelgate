@@ -139,7 +139,7 @@ class DockerSandboxAttestor:
             raise SandboxAttestationError("Tool runner must drop all Linux capabilities")
         if not any("no-new-privileges" in item for item in (host.get("SecurityOpt") or [])):
             raise SandboxAttestationError("Tool runner must enable no-new-privileges")
-        if not isinstance(host.get("PidsLimit"), int) or host.get("PidsLimit") > 128:
+        if not isinstance(host.get("PidsLimit"), int) or host.get("PidsLimit") < 1 or host.get("PidsLimit") > 128:
             raise SandboxAttestationError("Tool runner must enforce a PID limit of 128 or lower")
         runner_nets = self._attached_networks(self.expected.toolrunner)
         if runner_nets != allowed_runner:
