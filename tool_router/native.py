@@ -14,13 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from ai import summarizer
-from analysis import alert_triage, cve_matcher, file_triage, log_analyzer, remediation, report
+from analysis import alert_triage, cve_matcher, file_triage, log_analyzer, pcap_analyzer, remediation, report
 from analysis.common import number_findings
 from tool_router.artifacts import ArtifactError, ArtifactStore
 
 ROOT = Path(__file__).resolve().parent.parent
 SCAN_TOOLS = ("nmap", "nmap_aggressive")
-NATIVE_TOOLS = ("log_analyze", "file_triage", "alert_triage", "vuln_assess",
+NATIVE_TOOLS = ("log_analyze", "file_triage", "alert_triage", "pcap_analyze", "vuln_assess",
                 "remediation_plan", "report", "remediation_apply")
 
 
@@ -83,7 +83,7 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
     tool = request.tool
     params = request.params
 
-    if tool in ("log_analyze", "file_triage", "alert_triage"):
+    if tool in ("log_analyze", "file_triage", "alert_triage", "pcap_analyze"):
         path, reason = engine.resolve_evidence(params.get("path"))
         if path is None:
             raise NativeError(reason)
@@ -99,6 +99,16 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
             data["file"]["sha256"] = data["file"]["sha256"] if size <= file_triage.MAX_READ else "(partial read)"
             text = (f"File triage of {name}: {data['type']}, entropy {data['entropy']}.\n"
                     f"Verdict: {data['verdict']}.\n{_top(data['findings'])}")
+        elif tool == "pcap_analyze":
+            raw, _ = _read_evidence(path, 64 * 1024 * 1024)
+            try:
+                parsed = pcap_analyzer.analyze_pcap(raw, filename=name)
+            except pcap_analyzer.PcapError as exc:
+                raise NativeError(str(exc)) from exc
+            parsed["findings"] = pcap_analyzer.findings_from_pcap(parsed)
+            data = parsed
+            text = (f"Packet capture analysis of {name}: {data['packet_count']} packet(s), "
+                    f"{_counts(data['findings'])}.\n{_top(data['findings'])}")
         else:
             raw, _ = _read_evidence(path, 32 * 1024 * 1024)
             data = alert_triage.triage_alerts(raw, filename=name)
@@ -134,7 +144,7 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         return NativeResult(text, data, text.splitlines()[0], first)
 
     if tool == "remediation_plan":
-        records = _load(store, ids, ("vuln_assess", "log_analyze", "file_triage", "alert_triage",
+        records = _load(store, ids, ("vuln_assess", "log_analyze", "file_triage", "alert_triage", "pcap_analyze",
                                       "web_check", "nikto", "dir_enum", "tls_check"))
         findings = gather_findings(records)
         plan = remediation.build_plan(findings)
@@ -145,7 +155,8 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         return NativeResult(text, data, text.splitlines()[0])
 
     if tool == "report":
-        records = _load(store, ids, NATIVE_TOOLS[:4] + ("web_check", "nikto", "dir_enum", "tls_check", "remediation_plan"))
+        records = _load(store, ids, ("log_analyze", "file_triage", "alert_triage", "pcap_analyze", "vuln_assess",
+                                      "web_check", "nikto", "dir_enum", "tls_check", "remediation_plan"))
         items = [r for r in records if r["tool"] != "remediation_plan"]
         plan = next((r["data"]["plan"] for r in records if r["tool"] == "remediation_plan"), None)
         verification = next((r["data"]["verification"] for r in items if r["data"].get("verification")), None)

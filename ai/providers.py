@@ -36,6 +36,7 @@ HELP_TEXT = (
     "- analyze samples/auth.log  (find brute force and suspicious logins)\n"
     "- triage file samples/suspicious_demo.sh  (hashes, indicators; never executed)\n"
     "- triage alerts samples/alerts.json  (rank Wazuh alerts)\n"
+    "- analyze samples/capture.pcap  (packet capture: protocols, plaintext credentials, scan patterns)\n"
     "- verify <result id>  (re-scan and show what was fixed)\n"
     "Files must be inside the evidence folders. Fixes are exported as a script for a human to run."
 )
@@ -51,7 +52,7 @@ class DeterministicProvider:
         intent = self.parser.parse(message)
         if intent.action == "help":
             return ChatReply(HELP_TEXT)
-        if intent.action in ("log_analyze", "file_triage", "alert_triage"):
+        if intent.action in ("log_analyze", "file_triage", "alert_triage", "pcap_analyze"):
             if not intent.path:
                 return ChatReply(
                     "Which file? Name it, for example 'analyze samples/auth.log'. "

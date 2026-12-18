@@ -10,6 +10,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import pytest
+
 from analysis import dir_findings, nikto_findings, tls_findings
 from tests.test_workflows import call, env  # noqa: F401
 from tool_router import router
@@ -232,3 +234,102 @@ def test_tls_check_result_saves_and_scope_rechecked(env, monkeypatch):  # noqa: 
     store._path(out["artifact_id"]).write_text(json.dumps(data))
     rechecked = call(engine, queue, "analyst", "remediation_plan", params={"artifact_ids": [out["artifact_id"]]})
     assert rechecked["decision"] == "deny" and "no longer in scope" in rechecked["reason"]
+
+
+# ---------------------------------------------------------------------------
+# Packet capture analysis (digital forensics)
+# ---------------------------------------------------------------------------
+
+import socket as _socket
+import struct as _struct
+
+from analysis import pcap_analyzer
+
+
+def _pcap_bytes(packets: list[bytes]) -> bytes:
+    out = _struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    for data in packets:
+        out += _struct.pack("<IIII", 0, 0, len(data), len(data)) + data
+    return out
+
+
+def _eth(payload: bytes, ethertype: int = 0x0800) -> bytes:
+    return b"\x00" * 6 + b"\x00" * 6 + _struct.pack(">H", ethertype) + payload
+
+
+def _ipv4(src: str, dst: str, proto: int, payload: bytes, ttl: int = 64) -> bytes:
+    ver_ihl = (4 << 4) | 5
+    hdr = _struct.pack(">BBHHHBBH4s4s", ver_ihl, 0, 20 + len(payload), 0, 0, ttl, proto, 0,
+                       _socket.inet_aton(src), _socket.inet_aton(dst))
+    return hdr + payload
+
+
+def _tcp(sport: int, dport: int, flags: int, payload: bytes) -> bytes:
+    return _struct.pack(">HHIIBBHHH", sport, dport, 0, 0, 5 << 4, flags, 0, 0, 0) + payload
+
+
+def _udp(sport: int, dport: int, payload: bytes) -> bytes:
+    return _struct.pack(">HHHH", sport, dport, 8 + len(payload), 0) + payload
+
+
+def test_pcap_analyzer_finds_plaintext_creds_dns_and_port_scan():
+    SYN, PSH_ACK = 0x02, 0x18
+    http_req = b"GET /login?user=demo&pass=demo123 HTTP/1.1\r\nHost: x\r\n\r\n"
+    dns_q = (_struct.pack(">HHHHHH", 1, 0x0100, 1, 0, 0, 0) + b"\x07example\x03com\x00"
+             + _struct.pack(">HH", 1, 1))
+    packets = [_eth(_ipv4("192.0.2.10", "198.51.100.20", 6, _tcp(51000, 80, PSH_ACK, http_req))),
+               _eth(_ipv4("192.0.2.10", "8.8.8.8", 17, _udp(40000, 53, dns_q)))]
+    packets += [_eth(_ipv4("203.0.113.50", "198.51.100.20", 6, _tcp(45000, p, SYN, b"")))
+                for p in range(1000, 1020)]
+    raw = _pcap_bytes(packets)
+    data = pcap_analyzer.analyze_pcap(raw, filename="t.pcap")
+    assert data["packet_count"] == 22 and not data["truncated"]
+    assert data["dns_queries"] == ["example.com"]
+    assert data["plaintext_credentials"][0]["service"] == "HTTP"
+    assert data["port_scan_suspects"] == [{"src": "203.0.113.50", "distinct_ports": 20}]
+    assert data["syn_scan_suspects"][0]["syn_count"] == 20
+    findings = pcap_analyzer.findings_from_pcap(data)
+    sev = {f["severity"] for f in findings}
+    assert "high" in sev and "medium" in sev
+    assert all(f["severity"] != "info" for f in findings)  # real hits, no "nothing found" filler
+
+
+def test_pcap_analyzer_clean_capture_reports_info_only():
+    packets = [_eth(_ipv4("192.0.2.10", "198.51.100.20", 6, _tcp(51000, 443, 0x10, b"\x16\x03\x03")))]
+    data = pcap_analyzer.analyze_pcap(_pcap_bytes(packets), filename="clean.pcap")
+    findings = pcap_analyzer.findings_from_pcap(data)
+    assert len(findings) == 1 and findings[0]["severity"] == "info"
+
+
+def test_pcap_analyzer_rejects_bad_magic_and_short_files():
+    with pytest.raises(pcap_analyzer.PcapError):
+        pcap_analyzer.analyze_pcap(b"not a pcap file at all", filename="x")
+    with pytest.raises(pcap_analyzer.PcapError):
+        pcap_analyzer.analyze_pcap(b"\x00\x00", filename="x")
+
+
+def test_pcap_analyzer_handles_truncated_capture_gracefully():
+    # A capture file cut off mid-packet should stop cleanly, not raise.
+    raw = _pcap_bytes([_eth(_ipv4("192.0.2.1", "192.0.2.2", 1, b"\x00" * 8))])[:-5]
+    data = pcap_analyzer.analyze_pcap(raw, filename="cut.pcap")
+    assert data["packet_count"] == 0  # the one packet was truncated, so it's skipped
+
+
+def test_pcap_analyze_tool_enabled_reads_sample_and_feeds_report(env):  # noqa: F811
+    engine, queue, store, scan, tmp = env
+    out = call(engine, queue, "analyst", "pcap_analyze", params={"path": "samples/sample_capture.pcap"})
+    assert out["decision"] == "allow" and out["artifact_id"]
+    assert "Plaintext HTTP" in out["output"]
+    plan = call(engine, queue, "analyst", "remediation_plan", params={"artifact_ids": [out["artifact_id"]]})
+    assert plan["artifact_id"]
+    report = call(engine, queue, "analyst", "report",
+                 params={"artifact_ids": [out["artifact_id"], plan["artifact_id"]]})
+    assert report["decision"] == "allow"
+    markdown = store.get(report["artifact_id"])["data"]["markdown"]
+    assert "Plaintext HTTP" in markdown
+
+
+def test_pcap_analyze_rejects_path_outside_evidence(env):  # noqa: F811
+    engine, queue, store, scan, tmp = env
+    out = call(engine, queue, "analyst", "pcap_analyze", params={"path": "../../etc/passwd"})
+    assert out["decision"] == "deny"
