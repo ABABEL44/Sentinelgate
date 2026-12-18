@@ -25,6 +25,14 @@ def api_request(method, path, payload=None, cookie=None):
     return response.status, json.loads(raw)
 
 
+def test_protected_endpoint_fails_closed_without_accounts_or_demo(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.USERS, "path", tmp_path / "missing-users.json")
+    monkeypatch.setattr(server, "DEMO_MODE", False)
+    status, body = api_request("GET", "/pending")
+    assert status == 503
+    assert body["error"] == "authentication_not_configured"
+
+
 def test_health_endpoint():
     status, body = api_request("GET", "/health")
 
