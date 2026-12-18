@@ -197,6 +197,7 @@ def provision_test_accounts(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server.USERS, "path", tmp_path / "users.json")
     server.USERS.add("analyst1", "analyst", "analyst-long-password")
+    server.USERS.add("leadrequest", "lead_analyst", "request-long-password")
     server.USERS.add("leadboss", "lead_analyst", "lead-long-password")
     monkeypatch.setattr(server, "SESSIONS", auth.Sessions())
 
@@ -212,7 +213,7 @@ def provision_test_accounts(tmp_path, monkeypatch):
         assert response.status == 200 and cookie
         return cookie.split(";", 1)[0]
 
-    return login("analyst1", "analyst-long-password"), login("leadboss", "lead-long-password")
+    return login("leadrequest", "request-long-password"), login("leadboss", "lead-long-password")
 
 
 def high_risk_request(request_id, cookie=None):
