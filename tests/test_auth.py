@@ -132,6 +132,5 @@ def test_viewer_account_cannot_analyze_and_logout_works(login_on):
 def test_approve_needs_a_lead_session(login_on):
     _, _, cookie = http("POST", "/login", {"username": "jane", "password": "jane-long-password"})
     status, d, _ = http("POST", "/approve", {"request_id": "nope"}, cookie.split(";")[0])
-    assert status == 200
-    assert d["decision"] == "denied"
-    assert "not authorized" in d["reason"]
+    assert status == 403
+    assert d["error"] == "approver authentication failed"
