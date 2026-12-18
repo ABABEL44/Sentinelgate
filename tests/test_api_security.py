@@ -242,7 +242,7 @@ def test_pending_request_can_be_approved(monkeypatch, tmp_path):
 
     status, body = high_risk_request(request_id, analyst_cookie)
     assert status == 200
-    assert body["decision"] == "allow_pending_approval"
+    assert body["decision"] == "allow_pending_approval", body
     assert body["approval_required"] is True
 
     status, body = api_request("GET", "/pending", cookie=analyst_cookie)
