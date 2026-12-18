@@ -2,4 +2,4 @@ Flask>=3.0,<4
 jsonschema>=4.0,<5
 openai>=1.0,<3
 PyYAML>=6.0,<7
-cryptography>=42.0,<46
+cryptography>=50.0.0,<51
