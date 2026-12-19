@@ -92,6 +92,14 @@ python -m api.auth add boss lead_analyst
 
 Then the role comes from the account (scrypt-hashed passwords in `data/users.json`, git-ignored), sessions use an HttpOnly SameSite=Strict cookie, repeated wrong passwords are throttled, and nobody can approve their own high-risk request. Pending approvals are saved to `data/approvals.json` so a restart does not lose them.
 
+Before any account exists, approving a high-risk action in demo mode needs a token — and this project ships **no default token**. Set one yourself before relying on demo-mode approvals:
+
+```bash
+export APPROVER_TOKEN_LEAD_ANALYST="pick-your-own-long-random-value"
+```
+
+If you don't set it, demo-mode approval simply isn't available (fails closed) until you create a real account with `python -m api.auth add`.
+
 ## Scanning your own LAN (optional)
 
 By default the scanner container has no route out, so only the sandbox range `10.50.0.0/24` can be scanned. To scan a machine you own on your home or lab network:
@@ -148,12 +156,15 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 - The audit chain stays valid when many requests are logged at once, and tampering is detected.
 - The API is local only, accepts JSON only (blocks cross-site form posts) and rejects foreign `Host` headers (blocks DNS rebinding).
 - Tool output with prompt-injection phrases is filtered before it can reach a model.
+- The toolrunner sandbox container runs as a dedicated non-root user with every Linux capability dropped except the two `nmap -sS` genuinely needs (granted narrowly via a file capability on the `nmap` binary itself, not by running as root), `no-new-privileges` set, and memory/process limits applied.
+- Demo-mode approval has no working token until you set one yourself (`APPROVER_TOKEN_LEAD_ANALYST`) — there is no default baked into the source.
 
 ## Roadmap
 
-- Nikto, sqlmap, Scapy and YARA are disabled in `policy.yaml` until adapters exist
+- sqlmap and Scapy are disabled in `policy.yaml` on purpose — see "What this project will not add" above. YARA is disabled for a different reason: no adapter exists yet, not a safety line — it's a candidate for a future file-scanning tool.
 - Live Wazuh API connection (today: copy alerts with the sync script)
 - Per-tool scoped approvals and a second approver for critical actions
+- Enable branch protection on `main` (required reviews + required CI checks) once this has collaborators beyond a single maintainer
 
 ## Known gaps (by design at this stage)
 

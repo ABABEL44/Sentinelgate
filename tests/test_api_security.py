@@ -325,3 +325,31 @@ def test_foreign_host_header_is_rejected():
 
     assert status == 403
     assert body["error"] == "forbidden_host"
+
+
+def test_no_default_approver_token_is_shipped():
+    """A previous version baked a working demo-mode approver token
+    ("CHANGE-ME-APPROVER-TOKEN") into this public repository. Tokens must
+    now come only from an environment variable: an operator who hasn't set
+    one gets NO demo approver, not a known default."""
+    import subprocess
+    import sys
+
+    # Run in a clean subprocess with none of the test APPROVER_TOKEN_* env
+    # vars set, so this imports api.server exactly as a fresh deployment
+    # that forgot to configure anything would.
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("APPROVER_TOKEN_")}
+    result = subprocess.run(
+        [sys.executable, "-c", "import api.server as s; print(s.APPROVER_TOKENS)"],
+        cwd=str(server.ROOT), env=env, capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "{}"
+
+
+def test_demo_mode_approval_fails_closed_without_token_configured(monkeypatch):
+    monkeypatch.setitem(server.APPROVER_TOKENS, "lead_analyst", server.APPROVER_TOKENS.get("lead_analyst", "x"))
+    monkeypatch.delitem(server.APPROVER_TOKENS, "lead_analyst", raising=False)
+    handler = server.APIHandler.__new__(server.APIHandler)
+    assert handler._authenticated_approver({"approver_user": "lead_analyst", "approver_token": "anything"}) is None
+    assert handler._authenticated_approver({"approver_user": "lead_analyst", "approver_token": "CHANGE-ME-APPROVER-TOKEN"}) is None

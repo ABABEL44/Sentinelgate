@@ -46,11 +46,30 @@ APPROVERS = {
     "lead_analyst": "lead_analyst",
 }
 
-# Demo authentication boundary.
-# Replace with real identity/JWT/mTLS authentication in production.
-APPROVER_TOKENS = {
-    "lead_analyst": "CHANGE-ME-APPROVER-TOKEN",
-}
+
+def _load_approver_tokens() -> dict[str, str]:
+    """Approver tokens for demo mode only (no real accounts created yet).
+
+    Demo mode is a bootstrapping convenience for a local, single-user lab —
+    see USERS.enabled() below, which real accounts switch off entirely.
+    There is deliberately NO baked-in default token here: a previous version
+    shipped one ("CHANGE-ME-APPROVER-TOKEN") in this public repository,
+    which meant anyone who read the source knew a working demo-mode
+    approval token. Each token must now be supplied via an environment
+    variable; an operator who hasn't set one simply has no demo approver
+    configured, which _authenticated_approver() below treats as "no valid
+    approver" rather than falling back to a known value. Fails closed,
+    not open.
+    """
+    tokens: dict[str, str] = {}
+    for role in APPROVERS:
+        value = os.environ.get(f"APPROVER_TOKEN_{role.upper()}")
+        if value:
+            tokens[role] = value
+    return tokens
+
+
+APPROVER_TOKENS = _load_approver_tokens()
 
 CHAT_PAGE = (ROOT / "api" / "static" / "chat.html").read_text(encoding="utf-8")
 

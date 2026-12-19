@@ -22,6 +22,10 @@ services:
     expose:
       - "8080"
     restart: "no"          # disposable — don't auto-restart across sessions
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: "256m"
+    pids_limit: 100
 
   toolrunner:
     build:
@@ -36,6 +40,15 @@ services:
     # Kept alive so the Tool Router can `docker exec` into it on demand.
     command: ["sleep", "infinity"]
     restart: "no"
+    # Everything is dropped except the two capabilities nmap's raw-socket
+    # scan (-sS, nmap_aggressive only) actually needs; the Dockerfile's
+    # setcap grants them on the nmap binary itself, and this is what lets
+    # the container's capability bounding set still contain them.
+    cap_drop: ["ALL"]
+    cap_add: ["NET_RAW", "NET_ADMIN"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: "512m"
+    pids_limit: 200
 
 networks:
   sandbox-net:
