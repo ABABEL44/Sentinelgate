@@ -10,10 +10,14 @@ FROM python:3.11-slim
 
 # nikto lives in Debian's non-free component, which is not enabled by
 # default — add it (alongside the existing deb822 sources) before installing.
+# libcap2-bin provides setcap, used below so nmap's raw-socket scan (-sS,
+# nmap_aggressive only — see policy.yaml) keeps working once this container
+# stops running as root.
 RUN echo "deb http://deb.debian.org/debian $(. /etc/os-release && echo "$VERSION_CODENAME") main contrib non-free non-free-firmware" \
         > /etc/apt/sources.list.d/non-free.list && \
     apt-get update && \
-    apt-get install -y --no-install-recommends nmap nikto && \
+    apt-get install -y --no-install-recommends nmap nikto libcap2-bin && \
+    setcap cap_net_raw,cap_net_admin+eip /usr/bin/nmap && \
     rm -rf /var/lib/apt/lists/*
 
 # cryptography: used by tls_check.py to parse certificates that the ssl
@@ -27,6 +31,15 @@ COPY web_check.py /app/web_check.py
 COPY nikto_adapter.py /app/nikto_adapter.py
 COPY dir_enum.py /app/dir_enum.py
 COPY tls_check.py /app/tls_check.py
+
+# Run as a dedicated, unprivileged user rather than root. The file
+# capability set with setcap above still lets nmap -sS open raw sockets;
+# everything else here (nikto, the Python adapters) is an ordinary network
+# client and needs no special privilege at all.
+RUN groupadd --system toolrunner && \
+    useradd --system --gid toolrunner --home-dir /app --no-create-home --shell /usr/sbin/nologin toolrunner && \
+    chown -R toolrunner:toolrunner /app
+USER toolrunner
 
 # No CMD — this container is invoked on-demand by the Tool Router via
 # `docker exec`, not run as a long-lived service.
