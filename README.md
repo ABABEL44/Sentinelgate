@@ -100,6 +100,31 @@ export APPROVER_TOKEN_LEAD_ANALYST="pick-your-own-long-random-value"
 
 If you don't set it, demo-mode approval simply isn't available (fails closed) until you create a real account with `python -m api.auth add`.
 
+### HTTPS (optional)
+
+Plain HTTP is fine for a local lab talking to `127.0.0.1`, but anything reachable over a real network should run behind TLS. Set both env vars to a certificate and private key before starting the server and it wraps the listening socket in TLS automatically; the session cookie also gets the `Secure` flag the moment TLS is actually active, never before:
+
+```bash
+# a self-signed cert is enough for local/lab use
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 -subj "/CN=localhost"
+export TLS_CERT_FILE="$(pwd)/cert.pem"
+export TLS_KEY_FILE="$(pwd)/key.pem"
+python -m api.server
+```
+
+If the cert/key can't be loaded (missing file, bad format), the server logs why and falls back to plain HTTP rather than refusing to start — check the startup line (`https://` vs `http://`) to see which one actually happened. Setting only one of the two env vars is treated the same way (falls back, with a message).
+
+### MFA (optional, per account)
+
+Once an account exists, you can require a 6-digit authenticator-app code (TOTP, RFC 6238 — Google Authenticator, Authy, etc. all work; implemented with the standard library only, no new dependency) on top of its password:
+
+```bash
+python -m api.auth mfa-enable jane     # prints a QR-code URI and the secret, then asks you to confirm a code
+python -m api.auth mfa-disable jane    # turns it back off
+```
+
+`mfa-enable` won't actually turn MFA on until you type back a correct code from your app, so a typo'd secret can't lock the account out. Once enabled, `/login` asks for `totp` alongside `username`/`password`; a missing or wrong code is rejected the same way a wrong password is (including the same throttling), so the code can't be brute-forced either.
+
 ## Scanning your own LAN (optional)
 
 By default the scanner container has no route out, so only the sandbox range `10.50.0.0/24` can be scanned. To scan a machine you own on your home or lab network:
@@ -169,7 +194,7 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 ## Known gaps (by design at this stage)
 
 - The audit log is tamper-evident, not immutable. Copy it to protected or write-once storage for real use.
-- Login is for a single local server (in-memory sessions, no HTTPS, no MFA). Without any account the API is in demo mode and trusts the client's claimed role. Put it behind HTTPS and a real identity provider before any wider use.
+- Login is for a single local server (in-memory sessions). HTTPS and per-account TOTP MFA are both supported now but off by default (see "Accounts and login" above) — enable them for anything beyond a local lab. There is still no real identity provider (SSO/OIDC); accounts are local scrypt-hashed passwords only.
 - Nmap, Nikto, directory/content discovery and the TLS/SSL check are the sandbox adapters that exist; other analysis tools run in-process on files the policy approved.
 - Nikto and directory/content discovery send many requests to the target and are noticeably noisier and slower than the other tools — expect them to take longer and to be easy for the target to notice/log.
 - Directory/content discovery uses a curated, built-in list of ~110 common sensitive paths; it is not configurable (no external or custom wordlist yet) and will miss anything outside that list. It is a quick triage check, not a substitute for a full wordlist-based scan.
