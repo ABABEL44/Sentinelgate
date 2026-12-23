@@ -143,7 +143,7 @@ button.primary:hover{transform:translateY(-1px)}
   <div class="pill" id="userpill"><span id="who"></span><span id="demo"><input id="user" value="analyst_jane" aria-label="User"><select id="role" aria-label="Role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></span><button type="button" id="logout" class="go" hidden>Log out</button></div>
 </header>
 
-<form class="card" id="login" hidden><h2>Log in</h2><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><button class="primary">Log in</button><div id="lerr" class="muted"></div></form>
+<form class="card" id="login" hidden><h2>Log in</h2><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><input id="lt" placeholder="6-digit authenticator code" autocomplete="one-time-code" inputmode="numeric" hidden><button class="primary">Log in</button><div id="lerr" class="muted"></div></form>
 
 <div class="shell" id="app">
 <nav id="nav"></nav>
@@ -261,8 +261,10 @@ async function whoami(){const w=await (await fetch('/whoami')).json();loginMode=
  if(loginMode&&!w.user){showLogin();return}
  $('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=!loginMode;$('#who').textContent=w.user?'👤 '+w.user+' ('+w.role+')':'';
  $('#approve').textContent=loginMode?'Approve as '+w.user:'Approve';refresh()}
-$('#login').addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value})});
- $('#lp').value='';const d=await r.json();$('#lerr').textContent=r.ok?'':(d.error||'Login failed');if(r.ok)whoami()});
+$('#login').addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value,totp:$('#lt').value})});
+ const d=await r.json();
+ if(d.mfa_required){$('#lt').hidden=false;$('#lt').focus();$('#lerr').textContent=d.error||'Enter your authenticator code';return}
+ $('#lp').value='';$('#lt').value='';$('#lerr').textContent=r.ok?'':(d.error||'Login failed');if(r.ok)whoami()});
 $('#logout').addEventListener('click',async()=>{await fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});whoami()});
 buildNav();setView('dashboard');
 say('assistant','Hello! I can scan authorized targets, assess vulnerabilities, investigate logs and files, and rank alerts. Pick an area on the left or type a request, for example "assess 10.50.0.12 port 8080". Every action is checked by the policy engine first.');

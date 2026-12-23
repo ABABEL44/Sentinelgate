@@ -2,14 +2,23 @@
 
 * Passwords are stored only as salted scrypt hashes (never in plain text).
 * After login the server keeps a random session token and sends it as an
-  HttpOnly, SameSite=Strict cookie. The role comes from the account, so a
-  client can no longer claim to be a lead_analyst.
-* Repeated wrong passwords are throttled.
+  HttpOnly, SameSite=Strict cookie (also marked Secure when the API is
+  serving over HTTPS — see api/server.py and the README). The role comes
+  from the account, so a client can no longer claim to be a lead_analyst.
+* Repeated wrong passwords (and wrong/missing MFA codes) are throttled.
+* MFA (TOTP, RFC 6238) is optional per account and off by default; enable
+  it with the `mfa-enable` command below once the account exists.
 
 Create the first account (this also turns login on):
 
     python -m api.auth add jane analyst
     python -m api.auth add boss lead_analyst
+
+Add TOTP-based MFA to an existing account (scan the printed otpauth:// URI
+with an authenticator app, or enter the secret manually):
+
+    python -m api.auth mfa-enable jane
+    python -m api.auth mfa-disable jane
 """
 
 from __future__ import annotations
@@ -25,6 +34,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+from api import totp
 
 ROOT = Path(__file__).resolve().parent.parent
 ROLES = ("analyst", "lead_analyst", "viewer")
@@ -63,6 +74,9 @@ class UserStore:
         """Login is required as soon as at least one account exists."""
         return bool(self._load())
 
+    def exists(self, username: str) -> bool:
+        return isinstance(username, str) and username in self._load()
+
     def add(self, username: str, role: str, password: str) -> None:
         if not USERNAME_RE.match(username):
             raise AuthError("Username: 2-32 chars, lowercase letters, digits, _ . -, starting with a letter")
@@ -90,6 +104,28 @@ class UserStore:
         if hmac.compare_digest(candidate, expected) and record:
             return record["role"] if record["role"] in ROLES else None
         return None
+
+    def mfa_secret(self, username: str) -> str | None:
+        """The account's TOTP secret, or None if MFA isn't enabled for it."""
+        record = self._load().get(username) if isinstance(username, str) else None
+        secret = record.get("mfa_secret") if record else None
+        return secret if isinstance(secret, str) and secret else None
+
+    def set_mfa_secret(self, username: str, secret: str | None) -> None:
+        """Enable (secret given) or disable (secret=None) MFA for an existing account."""
+        with self._lock:
+            users = self._load()
+            if username not in users:
+                raise AuthError(f"No such account: {username}")
+            if secret:
+                users[username]["mfa_secret"] = secret
+            else:
+                users[username].pop("mfa_secret", None)
+            temp = self.path.with_suffix(".tmp")
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as handle:
+                json.dump(users, handle, indent=1)
+            os.replace(temp, self.path)
 
 
 class Sessions:
@@ -140,8 +176,8 @@ def parse_cookie(header: str | None, name: str = "session") -> str | None:
     return None
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) != 4 or argv[1] != "add":
+def _cmd_add(argv: list[str]) -> int:
+    if len(argv) != 4:
         print("usage: python -m api.auth add <username> <analyst|lead_analyst|viewer>")
         return 2
     password = getpass.getpass("Password (min 10 characters): ")
@@ -155,6 +191,56 @@ def main(argv: list[str]) -> int:
         return 1
     print(f"Saved user '{argv[2]}' ({argv[3]}). Login is now required for the API.")
     return 0
+
+
+def _cmd_mfa_enable(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print("usage: python -m api.auth mfa-enable <username>")
+        return 2
+    username = argv[2]
+    store = UserStore()
+    if not store.exists(username):
+        print(f"Error: no such account: {username} (create it first with 'add')")
+        return 1
+    secret = totp.generate_secret()
+    print("Scan this with an authenticator app (Google Authenticator, Authy, etc.):")
+    print(f"  {totp.provisioning_uri(secret, username=username)}")
+    print(f"Or enter this secret manually: {secret}")
+    code = input("Enter the 6-digit code from the app to confirm it's set up correctly: ").strip()
+    if not totp.verify(secret, code):
+        print("Error: that code didn't match — MFA was NOT enabled. Try again.")
+        return 1
+    store.set_mfa_secret(username, secret)
+    print(f"MFA is now required for '{username}' on every login.")
+    return 0
+
+
+def _cmd_mfa_disable(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print("usage: python -m api.auth mfa-disable <username>")
+        return 2
+    username = argv[2]
+    try:
+        UserStore().set_mfa_secret(username, None)
+    except AuthError as exc:
+        print(f"Error: {exc}")
+        return 1
+    print(f"MFA disabled for '{username}'.")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[1] == "add":
+        return _cmd_add(argv)
+    if len(argv) >= 2 and argv[1] == "mfa-enable":
+        return _cmd_mfa_enable(argv)
+    if len(argv) >= 2 and argv[1] == "mfa-disable":
+        return _cmd_mfa_disable(argv)
+    print("usage:")
+    print("  python -m api.auth add <username> <analyst|lead_analyst|viewer>")
+    print("  python -m api.auth mfa-enable <username>")
+    print("  python -m api.auth mfa-disable <username>")
+    return 2
 
 
 if __name__ == "__main__":

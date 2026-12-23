@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import secrets
+import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
@@ -25,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tool_router"))
 from policy_engine import PolicyEngine, ToolRequest
 from router import ApprovalQueue, handle_request
 from api.auth import AuthError, Sessions, UserStore, parse_cookie
+from api import totp
 import router as router_module
 from tool_router import workflows
 from tool_router.artifacts import ArtifactError
@@ -45,6 +47,15 @@ PROVIDER: ChatProvider = build_provider()
 APPROVERS = {
     "lead_analyst": "lead_analyst",
 }
+
+# HTTPS is opt-in: set both env vars to a cert/key pair (self-signed is fine
+# for local/lab use) and main() below wraps the listening socket in TLS.
+# TLS_ACTIVE only flips to True once that wrap actually succeeds (see
+# main()), so the Secure cookie flag below can never be set while the
+# server is really only listening on plain HTTP.
+TLS_CERT_FILE = os.environ.get("TLS_CERT_FILE")
+TLS_KEY_FILE = os.environ.get("TLS_KEY_FILE")
+TLS_ACTIVE = False
 
 
 def _load_approver_tokens() -> dict[str, str]:
@@ -355,12 +366,27 @@ class APIHandler(BaseHTTPRequestHandler):
                 SESSIONS.record_failure(key)
                 self._send_json(401, {"error": "wrong username or password"})
                 return
+            mfa_secret = USERS.mfa_secret(username)
+            if mfa_secret is not None:
+                # The password already checked out above, so a missing/wrong
+                # code here reveals nothing new about the account; it's still
+                # throttled the same way wrong passwords are, so the 6-digit
+                # code can't be brute-forced either.
+                code = data.get("totp")
+                if not totp.verify(mfa_secret, code if isinstance(code, str) else ""):
+                    SESSIONS.record_failure(key)
+                    self._send_json(401, {"error": "missing or incorrect authentication code",
+                                           "mfa_required": True})
+                    return
             token = SESSIONS.create(username, role)
             body = json.dumps({"user": username, "role": role}).encode()
+            cookie = f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"
+            if TLS_ACTIVE:
+                cookie += "; Secure"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800")
+            self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(body)
             return
@@ -645,12 +671,27 @@ class APIHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    global TLS_ACTIVE
     server = ThreadingHTTPServer(
         ("127.0.0.1", 8081),
         APIHandler,
     )
 
-    print("Secure API listening on http://127.0.0.1:8081")
+    if TLS_CERT_FILE and TLS_KEY_FILE:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        try:
+            context.load_cert_chain(certfile=TLS_CERT_FILE, keyfile=TLS_KEY_FILE)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+            TLS_ACTIVE = True
+        except (FileNotFoundError, ssl.SSLError, OSError) as exc:
+            print(f"TLS_CERT_FILE/TLS_KEY_FILE set but could not be loaded ({exc});"
+                  " falling back to plain HTTP.")
+    elif TLS_CERT_FILE or TLS_KEY_FILE:
+        print("Both TLS_CERT_FILE and TLS_KEY_FILE must be set to enable HTTPS;"
+              " falling back to plain HTTP.")
+
+    scheme = "https" if TLS_ACTIVE else "http"
+    print(f"Secure API listening on {scheme}://127.0.0.1:8081" + (" (TLS enabled)" if TLS_ACTIVE else ""))
 
     try:
         server.serve_forever()
