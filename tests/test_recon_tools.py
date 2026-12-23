@@ -7,6 +7,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -80,6 +81,45 @@ def test_dir_enum_script_runs_fixed_wordlist_against_real_server():
     by_path = {r["path"]: r for r in data["results"]}
     assert by_path["/.git/HEAD"]["status"] == 200
     assert by_path["/admin"]["status"] == 403
+    assert len(data["results"]) > 100  # curated wordlist is well beyond the original ~30 paths
+
+
+def test_dir_enum_wordlist_has_no_duplicates_and_covers_key_categories():
+    sys.path.insert(0, str(ROOT / "sandbox"))
+    import dir_enum
+    assert len(dir_enum.PATHS) == len(set(dir_enum.PATHS))
+    assert len(dir_enum.PATHS) > 100
+    for must_have in ("/.env", "/.git/HEAD", "/wp-config.php", "/actuator/health",
+                      "/.aws/credentials", "/phpmyadmin/"):
+        assert must_have in dir_enum.PATHS
+
+
+def test_dir_enum_run_always_returns_one_result_per_path_in_order():
+    sys.path.insert(0, str(ROOT / "sandbox"))
+    import dir_enum
+    paths = ["/a", "/b", "/c"]
+    results = dir_enum.run("127.0.0.1", 1, paths)  # nothing listening -> every call errors fast
+    assert [r["path"] for r in results] == paths
+    assert all("error" in r for r in results)
+
+
+def test_dir_enum_run_stops_waiting_once_the_deadline_passes():
+    sys.path.insert(0, str(ROOT / "sandbox"))
+    import dir_enum
+
+    def slow_check(host, port, path):
+        time.sleep(0.2)
+        return {"path": path, "status": 200, "content_type": "", "length": "0"}
+
+    old_deadline, old_check = dir_enum.DEADLINE, dir_enum.check
+    dir_enum.DEADLINE = 0.001  # effectively zero: every result should be reported as skipped
+    dir_enum.check = slow_check
+    try:
+        results = dir_enum.run("ignored", 1, ["/a", "/b", "/c"])
+    finally:
+        dir_enum.DEADLINE, dir_enum.check = old_deadline, old_check
+    assert len(results) == 3
+    assert all("error" in r for r in results)  # skipped/time-budget-exceeded, not a real response
 
 
 def test_dir_enum_script_rejects_bad_target():

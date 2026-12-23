@@ -12,7 +12,7 @@ def execute(request: ToolRequest) -> str:
     argv = ["docker", "exec", "toolrunner", "python3", "/app/dir_enum.py",
             "--target", request.target_host, "--port", str(request.target_port)]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=90)
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=100)
     except subprocess.TimeoutExpired:
         return "ERROR: sandboxed directory scan timed out"
     except FileNotFoundError:
