@@ -91,7 +91,7 @@ PATHS = list(dict.fromkeys(PATHS))
 def check(host: str, port: int, path: str) -> dict:
     conn = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
     try:
-        conn.request("GET", path, headers={"User-Agent": "secure-ai-cyber-assistant/dir_enum", "Connection": "close"})
+        conn.request("GET", path, headers={"User-Agent": "SentinelGate/dir_enum", "Connection": "close"})
         response = conn.getresponse()
         body = response.read(MAX_BODY)
         return {"path": path, "status": response.status,
