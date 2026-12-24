@@ -22,7 +22,7 @@ HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 def fetch(host: str, port: int, path: str) -> dict:
     conn = http.client.HTTPConnection(host, port, timeout=10)  # never follows redirects
     try:
-        conn.request("GET", path, headers={"User-Agent": "secure-ai-cyber-assistant/web_check", "Connection": "close"})
+        conn.request("GET", path, headers={"User-Agent": "SentinelGate/web_check", "Connection": "close"})
         response = conn.getresponse()
         body = response.read(MAX_BODY)
         return {

@@ -124,7 +124,7 @@ def fetch(api_key: str | None) -> list[dict[str, Any]]:
             query = urllib.parse.urlencode({
                 "virtualMatchString": f"cpe:2.3:a:{vendor}:{product}",
                 "resultsPerPage": 2000, "startIndex": start})
-            request = urllib.request.Request(f"{NVD_URL}?{query}", headers={"User-Agent": "secure-ai-cyber-assistant"})
+            request = urllib.request.Request(f"{NVD_URL}?{query}", headers={"User-Agent": "SentinelGate"})
             if api_key:
                 request.add_header("apiKey", api_key)
             with urllib.request.urlopen(request, timeout=60) as response:  # https only (fixed URL)

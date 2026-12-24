@@ -1,4 +1,6 @@
-# Secure AI Cyber Assistant
+# SentinelGate
+
+*(formerly "Secure AI Cyber Assistant" — the GitHub repository name/URL is unchanged, this is a rename of the project's display name only.)*
 
 **A policy-gated AI assistant for security tools.** The AI can *propose* an action, such as a network scan, but it can never run anything by itself. Every proposal passes a default-deny Policy Engine, risky actions wait for a human, and approved actions run only inside an isolated Docker sandbox.
 

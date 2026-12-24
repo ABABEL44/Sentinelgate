@@ -46,4 +46,4 @@ def test_provisioning_uri_contains_secret_and_label():
     assert uri.startswith("otpauth://totp/")
     assert secret in uri
     assert "jane" in uri
-    assert "issuer=secure-ai-cyber-assistant" in uri
+    assert "issuer=SentinelGate" in uri

@@ -47,7 +47,7 @@ def test_chat_page_is_served():
     connection.close()
 
     assert response.status == 200
-    assert "Secure AI Cyber Assistant" in body
+    assert "SentinelGate" in body
 
 
 def test_missing_request_body_returns_400():

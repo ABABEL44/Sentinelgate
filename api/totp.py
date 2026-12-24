@@ -77,7 +77,7 @@ def verify(secret: str, code: str, *, at: float | None = None, window: int = 1) 
     return matched
 
 
-def provisioning_uri(secret: str, *, username: str, issuer: str = "secure-ai-cyber-assistant") -> str:
+def provisioning_uri(secret: str, *, username: str, issuer: str = "SentinelGate") -> str:
     """An otpauth:// URI an authenticator app can import (as a QR code or by
     pasting the link); also printed as plain text for manual entry."""
     label = urllib.parse.quote(f"{issuer}:{username}")

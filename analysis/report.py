@@ -36,7 +36,7 @@ def build_blocks(title: str, items: list[dict[str, Any]], plan: dict[str, Any] |
     findings = _collect(items)
     counts = {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES}
     blocks: list[Block] = [("h1", clip(title, 120))]
-    blocks.append(("p", f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC by Secure AI Cyber Assistant."))
+    blocks.append(("p", f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC by SentinelGate."))
 
     blocks.append(("h2", "Executive summary"))
     if summary_text:
