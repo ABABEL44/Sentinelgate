@@ -1,0 +1,58 @@
+# =============================================================================
+# secure-ai-cyber-assistant.service
+# =============================================================================
+# Runs the API (api/server.py) as a long-lived, auto-restarting systemd
+# service on a real Linux server.
+#
+# This is the recommended way to run the API in production, instead of
+# putting it in its own Docker container: the Tool Router shells out to
+# `docker exec toolrunner ...` for the sandboxed tools, so the API process
+# needs the `docker` CLI and daemon access that it already has as a normal
+# user in the `docker` group. Containerizing the API itself would mean
+# mounting the host's Docker socket into that container, which is
+# equivalent to giving that container root on the host — a worse trade
+# than just running the API natively. The sandbox (lab target + toolrunner)
+# stays exactly as dockerized as before.
+#
+# Install:
+#   sudo useradd --system --home /opt/secure-ai-cyber-assistant --shell /usr/sbin/nologin cyberassistant
+#   sudo usermod -aG docker cyberassistant     # so it can `docker exec` the toolrunner
+#   sudo cp -r . /opt/secure-ai-cyber-assistant
+#   sudo chown -R cyberassistant:cyberassistant /opt/secure-ai-cyber-assistant
+#   sudo cp deploy/systemd/secure-ai-cyber-assistant.service /etc/systemd/system/
+#   sudo cp .env.example /etc/secure-ai-cyber-assistant.env   # then edit it (see README)
+#   sudo chmod 600 /etc/secure-ai-cyber-assistant.env
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now secure-ai-cyber-assistant
+#   sudo systemctl status secure-ai-cyber-assistant
+#   journalctl -u secure-ai-cyber-assistant -f
+# =============================================================================
+
+[Unit]
+Description=Secure AI Cyber Assistant API
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=cyberassistant
+Group=cyberassistant
+WorkingDirectory=/opt/secure-ai-cyber-assistant
+EnvironmentFile=/etc/secure-ai-cyber-assistant.env
+ExecStart=/opt/secure-ai-cyber-assistant/.venv/bin/python -m api.server
+Restart=on-failure
+RestartSec=5
+
+# The API only ever binds 127.0.0.1:8081 (see api/server.py) and is meant to
+# sit behind a reverse proxy (deploy/nginx/) or be reached only from inside
+# the company network — it is not designed to be exposed to the public
+# internet directly.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/secure-ai-cyber-assistant/data /opt/secure-ai-cyber-assistant/logs /opt/secure-ai-cyber-assistant/audit /opt/secure-ai-cyber-assistant/artifacts /opt/secure-ai-cyber-assistant/evidence /opt/secure-ai-cyber-assistant/reports /opt/secure-ai-cyber-assistant/approved_changes
+
+[Install]
+WantedBy=multi-user.target

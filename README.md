@@ -145,6 +145,22 @@ The attestation check enforces this both ways: with the override but without `SA
 - **Wazuh alerts:** `./scripts/sync_wazuh_alerts.sh <wazuh-container>` copies recent alerts into `evidence/`; then ask `triage alerts wazuh-alerts.json`.
 - **AI summary (off by default):** set `OPENAI_API_KEY` and `AI_SUMMARY=1`. The model only sees a short, IP-masked list of finding titles, and the report marks its text as AI-written.
 
+## Deploying this for a real organization
+
+Everything above describes the demo: one laptop, the disposable sandbox target, and (usually) demo-mode login. Running this for a real company's own network is a few deliberate extra steps, not a rewrite — the policy engine, sandbox isolation and audit log are already designed for it. This section is the checklist.
+
+**Before anything else: authorization.** This tool actively probes whatever is listed in `policy/policy.yaml`'s `scope.targets`. Only ever add hosts you (or your employer, in writing) are authorized to test — the same rule that applies to any penetration-testing or vulnerability-scanning tool. Unauthorized scanning of systems you don't own or have permission to test is illegal in most places, policy scope or not.
+
+1. **Install on a real server** (a company VM or office machine — not this sandbox). Clone the repo, create a venv, `pip install -r requirements.txt`. Docker is still required for the sandboxed tools (`nmap`, `nikto`, directory discovery, TLS check) — only that part runs in containers; the API itself runs natively (see why in `deploy/systemd/secure-ai-cyber-assistant.service`'s header comment: it needs to `docker exec` into the toolrunner, and mounting the host's Docker socket into an API container would be a bigger risk than just running the API as a normal process).
+2. **Run it as a real service**, not a terminal you have to keep open: `deploy/systemd/secure-ai-cyber-assistant.service` (install steps are in its header comment) gives you auto-restart on crash/reboot and sends logs to the journal.
+3. **Put a real TLS certificate in front of it.** For a public or company-internal hostname, `deploy/nginx/secure-ai-cyber-assistant.conf` plus `certbot` is the easiest way to get (and auto-renew) one; or set `TLS_CERT_FILE`/`TLS_KEY_FILE` directly if you'd rather the API terminate TLS itself with your own internal CA's cert. Use one approach, not both (see the comments in both files).
+4. **Create a real account per person who'll use it** — `python -m api.auth add <name> <analyst|lead_analyst|viewer>` — instead of leaving it in demo mode. Enable MFA per account that handles approvals: `python -m api.auth mfa-enable <name>`. Demo mode (anyone can claim a role) and the `APPROVER_TOKEN_*` fallback are for a single-user lab, not a team.
+5. **Set `scope.targets` in `policy/policy.yaml` to your real, authorized network ranges** (replacing/alongside the sandbox example), with a real `expires_at` — a stale scope entry is a common real-world cause of out-of-scope testing, so put a reminder on your calendar to renew it. Enable `SANDBOX_LAN_MODE=1` with `docker-compose.lan.yml` (see "Scanning your own LAN" above) so the toolrunner container can actually reach those hosts.
+6. **Back up `data/` (accounts, pending approvals), `audit/` (the hash-chained log) and `policy/policy.yaml`** on whatever schedule you already use for other company systems — none of this project replaces your organization's normal backup process. `.env.example` lists every path you can redirect to a different disk if you'd rather keep it off the project folder.
+7. **Watch the audit log and the demo→real-mode transition.** Once the first account is created, demo mode turns off everywhere automatically; confirm `/whoami` reports `login_required: true` before telling your team the login page is live.
+
+None of this turns the project into a managed multi-tenant product — it's still one self-hosted instance per organization, which keeps the trust model simple (your policy file, your sandbox, your accounts, your audit log). If you're packaging this for other companies to install themselves, point them at this section and at `.env.example` rather than handing them a pre-configured scope or a shared approver token.
+
 ## Quick start
 
 Requirements: Python 3.11+ and, for the sandbox, Docker with Docker Compose.
