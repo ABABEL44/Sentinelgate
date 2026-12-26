@@ -128,22 +128,83 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;word-
 th{color:var(--mute);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
 tr:hover td{background:rgba(56,189,248,.04)}
 .muted{color:var(--mute)}
-#login{max-width:380px;margin:60px auto;display:flex;flex-direction:column;gap:11px}
-#login input{padding:12px 14px;border-radius:var(--radius-sm);border:1px solid var(--line);background:#040a18;color:var(--text);font:inherit}
-#login input:focus{border-color:var(--line-strong)}
+#login:not([hidden]){display:grid;grid-template-columns:1.15fr 1fr;align-items:stretch;min-height:100vh}
+@media(max-width:860px){#login:not([hidden]){grid-template-columns:1fr}}
+.loginpanel{display:none;flex-direction:column;justify-content:center;gap:20px;padding:56px 48px;position:relative;overflow:hidden;
+  background:
+    radial-gradient(900px 560px at 15% -10%,rgba(56,189,248,.22),transparent 60%),
+    radial-gradient(760px 520px at 105% 110%,rgba(129,140,248,.2),transparent 60%),
+    linear-gradient(160deg,#0a1630,#040a18 72%)}
+@media(min-width:861px){.loginpanel{display:flex}}
+.loginpanel::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:
+    linear-gradient(rgba(56,189,248,.06) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(56,189,248,.06) 1px,transparent 1px);
+  background-size:42px 42px;mask-image:radial-gradient(65% 65% at 28% 32%,#000,transparent 78%)}
+.loginpanel .shield{width:78px;height:78px;position:relative;animation:pulse 3.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{filter:drop-shadow(0 0 12px rgba(34,211,238,.55))}50%{filter:drop-shadow(0 0 26px rgba(34,211,238,.9))}}
+.loginpanel h1{font-size:36px;position:relative;margin-top:6px}
+.loginpanel .tag{font-size:15.5px;position:relative;color:#aecbf2;margin-top:-10px}
+.highlights{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:13px;position:relative}
+.highlights li{display:flex;align-items:center;gap:13px;font-size:14px;color:#dbe8ff}
+.highlights li b{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;font-size:16px;
+  background:rgba(34,211,238,.12);border:1px solid var(--line);font-style:normal}
+.loginform{display:flex;flex-direction:column;justify-content:center;gap:13px;max-width:380px;width:100%;margin:auto;
+  padding:40px 34px;border-radius:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none;animation:rise .35s var(--ease)}
+@media(max-width:860px){.loginform{padding:48px 26px 64px}
+  .loginform::before{content:"";display:block;margin:0 auto 18px;width:52px;height:52px;border-radius:14px;
+    background:radial-gradient(circle at 30% 30%,rgba(34,211,238,.35),rgba(34,211,238,.08));border:1px solid var(--line)}}
+.loginform h2{margin:0;font-size:23px}
+.loginform>p.muted{margin:-6px 0 6px;font-size:13.5px}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#aecbf2}
+.field input{padding:12px 14px;border-radius:var(--radius-sm);border:1px solid var(--line);background:#040a18;color:var(--text);font:inherit;width:100%}
+.field input:focus{border-color:var(--line-strong)}
+.pwrow{position:relative;display:flex}
+.pwrow input{padding-right:42px}
+.pwtoggle{position:absolute;right:2px;top:0;bottom:0;background:transparent;border:0;color:var(--mute);cursor:pointer;padding:0 12px;font-size:15px;line-height:1}
+.pwtoggle:hover{color:var(--cyan)}
+.alert{display:flex;align-items:center;gap:8px;padding:10px 13px;border-radius:var(--radius-sm);font-size:13px;
+  background:rgba(248,113,113,.12);color:#fca5a5;border:1px solid rgba(248,113,113,.4)}
+.alert.info{background:rgba(250,204,21,.1);color:#fde68a;border-color:rgba(250,204,21,.4)}
 button.primary{padding:12px;border-radius:var(--radius-sm);border:0;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;
-  font:inherit;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px rgba(37,99,235,.6);transition:transform .18s var(--ease)}
+  font:inherit;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px rgba(37,99,235,.6);transition:transform .18s var(--ease),opacity .18s var(--ease);position:relative}
 button.primary:hover{transform:translateY(-1px)}
+button.primary:disabled{opacity:.75;cursor:wait;transform:none}
+button.primary .spin{display:inline-block;width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.4);
+  border-top-color:#fff;animation:spin .7s linear infinite;vertical-align:-3px;margin-left:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loginfoot{font-size:12.5px;color:var(--mute);text-align:center;margin-top:4px}
 </style></head>
 <body>
-<header>
+<header id="appHeader">
   <svg class="shield" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 56 13v17c0 15-10 26-24 30C18 56 8 45 8 30V13z" fill="rgba(34,211,238,.12)" stroke="#22d3ee" stroke-width="3"/><rect x="22" y="29" width="20" height="16" rx="3" fill="#22d3ee"/><path d="M26 29v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#22d3ee" stroke-width="3"/></svg>
   <div class="title"><h1>SentinelGate</h1><div class="tag">Investigate • Analyze • Protect</div></div>
   <div class="pill ok" id="policy">✔ Policy: Compliant</div>
   <div class="pill" id="userpill"><span id="who"></span><span id="demo"><input id="user" value="analyst_jane" aria-label="User"><select id="role" aria-label="Role"><option>analyst</option><option>lead_analyst</option><option>viewer</option></select></span><button type="button" id="logout" class="go" hidden>Log out</button></div>
 </header>
 
-<form class="card" id="login" hidden><h2>Log in</h2><input id="lu" placeholder="Username" autocomplete="username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password"><input id="lt" placeholder="6-digit authenticator code" autocomplete="one-time-code" inputmode="numeric" hidden><button class="primary">Log in</button><div id="lerr" class="muted"></div></form>
+<div id="login" hidden>
+  <div class="loginpanel">
+    <svg class="shield" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 56 13v17c0 15-10 26-24 30C18 56 8 45 8 30V13z" fill="rgba(34,211,238,.12)" stroke="#22d3ee" stroke-width="3"/><rect x="22" y="29" width="20" height="16" rx="3" fill="#22d3ee"/><path d="M26 29v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#22d3ee" stroke-width="3"/></svg>
+    <h1>SentinelGate</h1>
+    <div class="tag">Investigate • Analyze • Protect</div>
+    <ul class="highlights">
+      <li><b>🛡</b>Every action is checked by a default-deny policy engine first</li>
+      <li><b>⚙</b>Approved tools run only inside an isolated sandbox</li>
+      <li><b>🧾</b>Every decision is recorded in a tamper-evident audit log</li>
+      <li><b>🔑</b>Optional multi-factor authentication per account</li>
+    </ul>
+  </div>
+  <form class="loginform" id="loginform" novalidate>
+    <h2>Welcome back</h2>
+    <p class="muted">Sign in to reach your security dashboard.</p>
+    <label class="field">Username<input id="lu" placeholder="e.g. jane" autocomplete="username" autofocus></label>
+    <label class="field">Password<span class="pwrow"><input id="lp" type="password" placeholder="••••••••" autocomplete="current-password"><button type="button" class="pwtoggle" id="pwtoggle" aria-label="Show password">👁</button></span></label>
+    <label class="field" id="ltwrap" hidden>Authenticator code<input id="lt" placeholder="6-digit code" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
+    <div id="lerr" class="alert" hidden role="alert"></div>
+    <button class="primary" type="submit" id="loginbtn"><span id="loginbtxt">Log in</span><span class="spin" id="loginspin" hidden aria-hidden="true"></span></button>
+    <div class="loginfoot">Access is policy-gated — every login and action is logged.</div>
+  </form>
+</div>
 
 <div class="shell" id="app">
 <nav id="nav"></nav>
@@ -255,16 +316,25 @@ function renderSummary(s){SUMMARY=s;
  s.pending.forEach(x=>{const d=el('div','act');d.append(el('i',null,'!'),el('span',null,x.tool+' waiting for approval'));const b=el('button','go','Review');b.type='button';b.addEventListener('click',()=>{pendingId=x.request_id;$('#approval').hidden=false;say('assistant','Selected the '+x.tool+' request from '+x.user+'. Enter the approver details and choose Approve or Deny.')});d.append(b);act.append(d)});
  renderScan(s.assessment)}
 async function refresh(){try{const r=await fetch('/summary');if(r.ok){renderSummary(await r.json());if(AREAS[VIEW].panel)renderPanel(VIEW)}}catch(e){}}
-function showLogin(){$('#login').hidden=false;$('#app').hidden=true;$('#logout').hidden=true}
+function showLogin(){$('#appHeader').hidden=true;$('#login').hidden=false;$('#app').hidden=true;$('#logout').hidden=true}
+function loginError(msg,tone){const e=$('#lerr');e.textContent=msg;e.className='alert'+(tone?' '+tone:'');e.hidden=!msg}
 async function whoami(){const w=await (await fetch('/whoami')).json();loginMode=w.login_required;
  $('#demo').hidden=loginMode;$('#token').hidden=loginMode;
  if(loginMode&&!w.user){showLogin();return}
- $('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=!loginMode;$('#who').textContent=w.user?'👤 '+w.user+' ('+w.role+')':'';
+ $('#appHeader').hidden=false;$('#login').hidden=true;$('#app').hidden=false;$('#logout').hidden=!loginMode;$('#who').textContent=w.user?'👤 '+w.user+' ('+w.role+')':'';
  $('#approve').textContent=loginMode?'Approve as '+w.user:'Approve';refresh()}
-$('#login').addEventListener('submit',async e=>{e.preventDefault();const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value,totp:$('#lt').value})});
- const d=await r.json();
- if(d.mfa_required){$('#lt').hidden=false;$('#lt').focus();$('#lerr').textContent=d.error||'Enter your authenticator code';return}
- $('#lp').value='';$('#lt').value='';$('#lerr').textContent=r.ok?'':(d.error||'Login failed');if(r.ok)whoami()});
+$('#pwtoggle').addEventListener('click',()=>{const pw=$('#lp'),show=pw.type==='password';pw.type=show?'text':'password';
+ $('#pwtoggle').textContent=show?'🙈':'👁';$('#pwtoggle').setAttribute('aria-label',show?'Hide password':'Show password')});
+$('#loginform').addEventListener('submit',async e=>{e.preventDefault();
+ const btn=$('#loginbtn');btn.disabled=true;$('#loginspin').hidden=false;$('#loginbtxt').textContent='Signing in…';
+ try{
+  const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value,totp:$('#lt').value})});
+  const d=await r.json();
+  if(d.mfa_required){$('#ltwrap').hidden=false;$('#lt').focus();loginError(d.error||'Enter your authenticator code','info');return}
+  $('#lp').value='';$('#lt').value='';
+  if(r.ok){loginError('');whoami()}else loginError(d.error||'Login failed')
+ }catch(err){loginError('Could not reach the server — check your connection and try again.')
+ }finally{btn.disabled=false;$('#loginspin').hidden=true;$('#loginbtxt').textContent='Log in'}});
 $('#logout').addEventListener('click',async()=>{await fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});whoami()});
 buildNav();setView('dashboard');
 say('assistant','Hello! I can scan authorized targets, assess vulnerabilities, investigate logs and files, and rank alerts. Pick an area on the left or type a request, for example "assess 10.50.0.12 port 8080". Every action is checked by the policy engine first.');
