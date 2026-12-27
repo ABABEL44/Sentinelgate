@@ -14,6 +14,12 @@ Create the first account (this also turns login on):
     python -m api.auth add jane analyst
     python -m api.auth add boss lead_analyst
 
+An account belongs to one tenant (organization); accounts for different
+tenants see completely separate scope, findings and audit history (see
+api/tenancy.py). Every account is "default" unless you say otherwise:
+
+    python -m api.auth add jane analyst --tenant acme-corp
+
 Add TOTP-based MFA to an existing account (scan the printed otpauth:// URI
 with an authenticator app, or enter the secret manually):
 
@@ -40,6 +46,7 @@ from api import totp
 ROOT = Path(__file__).resolve().parent.parent
 ROLES = ("analyst", "lead_analyst", "viewer")
 USERNAME_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,31}$")
+TENANT_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{1,47}$")
 MIN_PASSWORD = 10
 SESSION_SECONDS = 8 * 3600
 MAX_FAILURES, FAIL_WINDOW = 5, 300
@@ -77,17 +84,20 @@ class UserStore:
     def exists(self, username: str) -> bool:
         return isinstance(username, str) and username in self._load()
 
-    def add(self, username: str, role: str, password: str) -> None:
+    def add(self, username: str, role: str, password: str, tenant_id: str = "default") -> None:
         if not USERNAME_RE.match(username):
             raise AuthError("Username: 2-32 chars, lowercase letters, digits, _ . -, starting with a letter")
         if role not in ROLES:
             raise AuthError(f"Role must be one of: {', '.join(ROLES)}")
         if len(password) < MIN_PASSWORD:
             raise AuthError(f"Password must be at least {MIN_PASSWORD} characters")
+        if not isinstance(tenant_id, str) or not TENANT_ID_RE.match(tenant_id):
+            raise AuthError("Tenant id: 2-48 chars, lowercase letters, digits, _ or -, starting with a letter")
         with self._lock:
             users = self._load()
             salt = secrets.token_bytes(16)
-            users[username] = {"role": role, "salt": salt.hex(), "hash": _hash(password, salt)}
+            users[username] = {"role": role, "salt": salt.hex(), "hash": _hash(password, salt),
+                               "tenant_id": tenant_id}
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temp = self.path.with_suffix(".tmp")
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -104,6 +114,13 @@ class UserStore:
         if hmac.compare_digest(candidate, expected) and record:
             return record["role"] if record["role"] in ROLES else None
         return None
+
+    def tenant_of(self, username: str) -> str:
+        """The organization this account belongs to ("default" for accounts
+        created before multi-tenant support existed, or if none was given)."""
+        record = self._load().get(username) if isinstance(username, str) else None
+        tenant_id = record.get("tenant_id") if record else None
+        return tenant_id if isinstance(tenant_id, str) and tenant_id else "default"
 
     def mfa_secret(self, username: str) -> str | None:
         """The account's TOTP secret, or None if MFA isn't enabled for it."""
@@ -177,19 +194,30 @@ def parse_cookie(header: str | None, name: str = "session") -> str | None:
 
 
 def _cmd_add(argv: list[str]) -> int:
-    if len(argv) != 4:
-        print("usage: python -m api.auth add <username> <analyst|lead_analyst|viewer>")
+    rest = argv[2:]
+    tenant_id = "default"
+    if "--tenant" in rest:
+        i = rest.index("--tenant")
+        if i + 1 >= len(rest):
+            print("usage: python -m api.auth add <username> <analyst|lead_analyst|viewer> [--tenant <tenant_id>]")
+            return 2
+        tenant_id = rest[i + 1]
+        rest = rest[:i] + rest[i + 2:]
+    if len(rest) != 2:
+        print("usage: python -m api.auth add <username> <analyst|lead_analyst|viewer> [--tenant <tenant_id>]")
         return 2
+    username, role = rest
     password = getpass.getpass("Password (min 10 characters): ")
     if password != getpass.getpass("Repeat password: "):
         print("Passwords do not match.")
         return 1
     try:
-        UserStore().add(argv[2], argv[3], password)
+        UserStore().add(username, role, password, tenant_id=tenant_id)
     except AuthError as exc:
         print(f"Error: {exc}")
         return 1
-    print(f"Saved user '{argv[2]}' ({argv[3]}). Login is now required for the API.")
+    tenant_note = f" in tenant '{tenant_id}'" if tenant_id != "default" else ""
+    print(f"Saved user '{username}' ({role}){tenant_note}. Login is now required for the API.")
     return 0
 
 
@@ -237,7 +265,7 @@ def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[1] == "mfa-disable":
         return _cmd_mfa_disable(argv)
     print("usage:")
-    print("  python -m api.auth add <username> <analyst|lead_analyst|viewer>")
+    print("  python -m api.auth add <username> <analyst|lead_analyst|viewer> [--tenant <tenant_id>]")
     print("  python -m api.auth mfa-enable <username>")
     print("  python -m api.auth mfa-disable <username>")
     return 2

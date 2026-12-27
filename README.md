@@ -161,7 +161,34 @@ Everything above describes the demo: one laptop, the disposable sandbox target, 
 6. **Back up `data/` (accounts, pending approvals), `audit/` (the hash-chained log) and `policy/policy.yaml`** on whatever schedule you already use for other company systems — none of this project replaces your organization's normal backup process. `.env.example` lists every path you can redirect to a different disk if you'd rather keep it off the project folder.
 7. **Watch the audit log and the demo→real-mode transition.** Once the first account is created, demo mode turns off everywhere automatically; confirm `/whoami` reports `login_required: true` before telling your team the login page is live.
 
-None of this turns the project into a managed multi-tenant product — it's still one self-hosted instance per organization, which keeps the trust model simple (your policy file, your sandbox, your accounts, your audit log). If you're packaging this for other companies to install themselves, point them at this section and at `.env.example` rather than handing them a pre-configured scope or a shared approver token.
+The steps above describe one organization per install, which keeps the trust model as simple as possible (your policy file, your sandbox, your accounts, your audit log). If several organizations need to share one install instead, see "Multi-tenant (optional)" below — it's a deliberate, separate decision, not the default.
+
+## Multi-tenant (optional): several organizations on one install
+
+By default (the "default" tenant) this is exactly the single-organization setup described above. You can instead let several separate organizations use one SentinelGate install, each with its own scope (which hosts it may ever scan), its own evidence folder, its own saved scans/findings/reports, and its own audit log — one organization's accounts can never see or affect another's. Shared across every tenant: which tools are enabled, their risk tiers, and the approval rules (`policy.yaml`'s `tools`/`approval`/`roles` sections) — a security rule tightened once applies to every organization immediately, the same as it always has. See `api/tenancy.py` for the implementation and its own docstring for the full design notes.
+
+```bash
+# create an organization (starts with an empty scope — nobody can scan anything yet)
+python -m api.tenancy create acme-corp
+
+# add at least one account for it
+python -m api.auth add jane analyst --tenant acme-corp
+
+# add a scope target for it (same shape as policy.yaml's scope.targets; do this
+# from a short Python snippet or by hand-editing data/tenants/acme-corp/policy.yaml)
+python -c "
+from api import tenancy
+tenancy.TenantRegistry().add_scope_target('acme-corp', {
+    'id': 'acme-web', 'hosts': ['203.0.113.0/28'], 'allowed_ports': [443],
+    'expires_at': '2027-06-01T00:00:00Z'})
+"
+
+python -m api.tenancy list   # see every tenant that has been created
+```
+
+Each organization's data lives entirely under `data/tenants/<tenant_id>/` (its own `policy.yaml`, `evidence/`, `artifacts/`, `audit.log`, `approvals.json`, `approved_changes/`) — nothing about the original single-tenant layout (`policy/policy.yaml`, `artifacts/`, `logs/audit.log`, the "default" tenant) changes, so an existing install keeps working exactly as before whether or not any other tenant is ever created.
+
+**Known gap, stated plainly:** this is isolation enforced in application code, within one shared process and one shared sandbox network — not separate operating-system processes, containers or kernels per tenant. A bug in `api/tenancy.py` or `tool_router/router.py` could in principle serve the wrong tenant's data to the wrong request; there is no OS-level boundary backing this up in the current release. For organizations that must never share even a compromised process with another customer, run one SentinelGate instance per organization instead (same code, separate host/VM, separate `policy.yaml`) rather than relying on this feature alone.
 
 ## Quick start
 
@@ -222,6 +249,7 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 - File triage is static and heuristic: "no indicators found" does not prove a file is safe.
 - `remediation_apply` never changes a host; it exports a reviewed script for a human to run.
 - `import_nvd.py --fetch` was not tested against the live NVD API (blocked in my build environment); file import is tested with a fixture.
+- Multi-tenant support (see "Multi-tenant (optional)" above) isolates tenants in application code within one shared process, not with separate OS processes/containers per tenant; it also has no admin API or UI yet (`python -m api.tenancy` and `python -m api.auth` only) and the exported `remediation_apply` scripts are the only tenant-specific artifact that still falls back to a shared default location if `approved_changes_dir` is not threaded through a custom caller.
 - Verified by automated tests and GitHub Actions (including the real Docker sandbox). Not yet tested against real production logs.
 
 ## License and use
