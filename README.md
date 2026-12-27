@@ -4,7 +4,7 @@
 
 **A policy-gated AI assistant for security tools.** The AI can *propose* an action, such as a network scan, but it can never run anything by itself. Every proposal passes a default-deny Policy Engine, risky actions wait for a human, and approved actions run only inside an isolated Docker sandbox.
 
-> Status: working MVP. Nmap scanning, CVE matching, log forensics, file and alert triage, remediation planning and reports all run end to end behind the same policy gate. See [what it can do](#what-it-can-do) and the [honest limits](#known-gaps).
+> Status: working MVP. Nmap scanning, CVE matching, log forensics, file and alert triage, remediation planning and reports all run end to end behind the same policy gate. See [what it can do](#what-it-can-do) and the [honest limits](#known-gaps-by-design-at-this-stage). For a one-page map from these controls to recognized security-framework language (NIST CSF 2.0 / ISO 27001), see [`docs/controls-summary.md`](docs/controls-summary.md).
 
 ## Why this exists
 
