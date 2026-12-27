@@ -16,16 +16,19 @@ from typing import Any
 
 from tool_router import router  # first: it puts policy/ on sys.path
 from policy_engine import PolicyEngine, ToolRequest
-from tool_router.artifacts import ArtifactError
+from tool_router.artifacts import ArtifactError, ArtifactStore
 
 ROOT = router.ROOT
 REPORTS_DIR = ROOT / "reports"
 
 
-def _step(engine, queue, user, role, tool, params=None, host="", port=None, flags=None) -> dict[str, Any]:
+def _step(engine, queue, user, role, tool, params=None, host="", port=None, flags=None,
+          artifact_store: ArtifactStore | None = None,
+          audit=None, approved_changes_dir: str | None = None) -> dict[str, Any]:
     return router.handle_request(
         ToolRequest(user=user, role=role, tool=tool, flags=flags or [], target_host=host,
-                    target_port=port, params=params or {}), engine, queue)
+                    target_port=port, params=params or {}), engine, queue,
+        artifact_store=artifact_store, audit=audit, approved_changes_dir=approved_changes_dir)
 
 
 def _failed(step: dict[str, Any]) -> str | None:
@@ -38,12 +41,15 @@ def _failed(step: dict[str, Any]) -> str | None:
 
 def run_assessment(engine: PolicyEngine, queue: router.ApprovalQueue, *, user: str, role: str,
                    host: str, port: int, flags: list[str] | None = None,
-                   before_vuln_id: str | None = None, title: str | None = None) -> dict[str, Any]:
+                   before_vuln_id: str | None = None, title: str | None = None,
+                   artifact_store: ArtifactStore | None = None,
+                   audit=None, approved_changes_dir: str | None = None) -> dict[str, Any]:
     """Scan one target and produce findings, a fix plan and a report."""
     steps: list[dict[str, Any]] = []
 
     def go(label: str, **kwargs) -> dict[str, Any] | None:
-        step = _step(engine, queue, user, role, **kwargs)
+        step = _step(engine, queue, user, role, artifact_store=artifact_store, audit=audit,
+                     approved_changes_dir=approved_changes_dir, **kwargs)
         steps.append({"step": label, "decision": step.get("decision"), "reason": step.get("reason"),
                       "artifact_id": step.get("artifact_id"), "output": step.get("output")})
         return step if not _failed(step) else None
@@ -82,24 +88,30 @@ def run_assessment(engine: PolicyEngine, queue: router.ApprovalQueue, *, user: s
 
 
 def run_verification(engine: PolicyEngine, queue: router.ApprovalQueue, *, user: str, role: str,
-                     vuln_id: str) -> dict[str, Any]:
+                     vuln_id: str, artifact_store: ArtifactStore | None = None,
+                     audit=None, approved_changes_dir: str | None = None) -> dict[str, Any]:
     """Re-scan the target of an earlier assessment and compare the results."""
+    artifact_store = artifact_store if artifact_store is not None else router.ARTIFACT_STORE
     try:
-        before = router.ARTIFACT_STORE.get(vuln_id)
+        before = artifact_store.get(vuln_id)
         if before["tool"] != "vuln_assess" or not before["data"].get("sources"):
             raise ArtifactError("That result is not a vulnerability assessment")
-        scan = router.ARTIFACT_STORE.get(before["data"]["sources"][0])
+        scan = artifact_store.get(before["data"]["sources"][0])
         target = scan["target"]
         host, port = target["host"], target["port"]
     except (ArtifactError, KeyError, TypeError) as exc:
         return {"ok": False, "stopped_at": "lookup", "reason": str(exc), "steps": []}
     return run_assessment(engine, queue, user=user, role=role, host=host, port=port,
-                          before_vuln_id=vuln_id, title=f"Verification of {host}")
+                          before_vuln_id=vuln_id, title=f"Verification of {host}",
+                          artifact_store=artifact_store, audit=audit,
+                          approved_changes_dir=approved_changes_dir)
 
 
-def export_report(report_id: str, directory: Path | None = None) -> list[Path]:
+def export_report(report_id: str, directory: Path | None = None,
+                  artifact_store: ArtifactStore | None = None) -> list[Path]:
     """Write the report's .md and .html to disk (reports/ is git-ignored)."""
-    record = router.ARTIFACT_STORE.get(report_id)
+    artifact_store = artifact_store if artifact_store is not None else router.ARTIFACT_STORE
+    record = artifact_store.get(report_id)
     if record["tool"] != "report":
         raise ArtifactError("That result is not a report")
     out = Path(directory or REPORTS_DIR)

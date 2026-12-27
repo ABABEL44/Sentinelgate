@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "tool_router"))
 from policy_engine import PolicyEngine, ToolRequest
 from router import ApprovalQueue, handle_request
 from api.auth import AuthError, Sessions, UserStore, parse_cookie
-from api import totp
+from api import tenancy, totp
 import router as router_module
 from tool_router import workflows
 from tool_router.artifacts import ArtifactError
@@ -47,6 +47,23 @@ PROVIDER: ChatProvider = build_provider()
 APPROVERS = {
     "lead_analyst": "lead_analyst",
 }
+
+# Multi-tenant support (see api/tenancy.py): the "default" tenant is this
+# project's original single-tenant layout (policy/policy.yaml, artifacts/,
+# logs/audit.log, data/approvals.json, approved_changes/), registered here
+# exactly as it has always been built above, so nothing about an install
+# that never creates another tenant changes. Any additional organization,
+# created with `python -m api.tenancy create <tenant_id>`, gets its own
+# scope, evidence, artifacts and audit log under data/tenants/<tenant_id>/.
+TENANTS = tenancy.TenantRegistry()
+TENANTS.register(tenancy.Tenant(
+    tenant_id=tenancy.DEFAULT_TENANT,
+    engine=ENGINE,
+    queue=QUEUE,
+    artifact_store=router_module.ARTIFACT_STORE,
+    audit=router_module.AUDIT,
+    approved_changes_dir=Path(os.environ.get("APPROVED_CHANGES_DIR") or ROOT / "approved_changes"),
+))
 
 # HTTPS is opt-in: set both env vars to a cert/key pair (self-signed is fine
 # for local/lab use) and main() below wraps the listening socket in TLS.
@@ -151,10 +168,26 @@ class APIHandler(BaseHTTPRequestHandler):
 
         return data
 
-    @staticmethod
-    def _summary() -> dict:
+    def _tenant(self) -> "tenancy.Tenant | None":
+        """The organization context for this request. On error, sends a 500
+        and returns None — serving a request without the right tenant
+        context (which scope/findings/audit log it may touch) is not safe,
+        so callers must stop as soon as this returns None, the same way
+        they already stop on ``_need_login()``."""
+        try:
+            if USERS.enabled():
+                session = self._session()
+                tenant_id = USERS.tenant_of(session[0]) if session else tenancy.DEFAULT_TENANT
+            else:
+                tenant_id = tenancy.DEFAULT_TENANT
+            return TENANTS.get(tenant_id)
+        except TenantError as exc:
+            self._send_json(500, {"error": f"tenant configuration error: {exc}"})
+            return None
+
+    def _summary(self, tenant: "tenancy.Tenant") -> dict:
         """Everything the dashboard shows, in one call."""
-        store = router_module.ARTIFACT_STORE
+        store = tenant.artifact_store
         results = store.list(limit=50)
         totals = {k: 0 for k in ("critical", "high", "medium", "low", "info")}
         top: list[dict] = []
@@ -202,9 +235,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 }
             except (ArtifactError, KeyError, TypeError):
                 assessment = None
-        ok, message = router_module.AUDIT.verify()
+        ok, message = tenant.audit.verify()
         tools = [{"name": n, "tier": c.get("risk_tier"), "kind": c.get("kind", "network")}
-                 for n, c in ENGINE.policy.get("tools", {}).items()
+                 for n, c in tenant.engine.policy.get("tools", {}).items()
                  if isinstance(c, dict) and c.get("enabled")]
         return {
             "totals": totals, "top_findings": top[:12],
@@ -212,15 +245,14 @@ class APIHandler(BaseHTTPRequestHandler):
             "results": [{k: r[k] for k in ("id", "tool", "summary", "created_at")} for r in results[:15]],
             "reports": [r["id"] for r in results if r["tool"] == "report"][:8],
             "pending": [{"request_id": rid, "tool": p.request.tool, "user": p.request.user, "created_at": p.created_at}
-                        for rid, p in QUEUE.pending().items()],
+                        for rid, p in tenant.queue.pending().items()],
             "audit": {"valid": ok, "message": message},
             "tools": tools,
         }
 
-    @staticmethod
-    def _audit_tail(limit: int = 40) -> list[dict]:
+    def _audit_tail(self, tenant: "tenancy.Tenant", limit: int = 40) -> list[dict]:
         """Last audit entries (a safe subset of fields) for the Audit Logs view."""
-        path = router_module.AUDIT.log_path
+        path = tenant.audit.log_path
         try:
             lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
         except OSError:
@@ -234,11 +266,10 @@ class APIHandler(BaseHTTPRequestHandler):
             rows.append({k: str(e.get(k, ""))[:80] for k in ("timestamp", "event", "decision", "tool", "user", "role")})
         return rows
 
-    @staticmethod
-    def _evidence_files() -> list[dict]:
+    def _evidence_files(self, tenant: "tenancy.Tenant") -> list[dict]:
         """Files the analysis tools may read, as the policy engine sees them."""
         out = []
-        for root_id, root in ENGINE._evidence_roots():
+        for root_id, root in tenant.engine._evidence_roots():
             if not root.is_dir():
                 continue
             for item in sorted(root.iterdir())[:200]:
@@ -321,13 +352,16 @@ class APIHandler(BaseHTTPRequestHandler):
         return user, role, message
 
     @staticmethod
-    def _run_workflow(user: str, role: str, job: dict) -> dict:
+    def _run_workflow(tenant: "tenancy.Tenant", user: str, role: str, job: dict) -> dict:
         """Run a multi-step job. Each step is still a normal policy-checked request."""
+        wf_kwargs = dict(artifact_store=tenant.artifact_store, audit=tenant.audit,
+                         approved_changes_dir=str(tenant.approved_changes_dir))
         if job.get("type") == "verify":
-            outcome = workflows.run_verification(ENGINE, QUEUE, user=user, role=role, vuln_id=job.get("vuln_id", ""))
+            outcome = workflows.run_verification(tenant.engine, tenant.queue, user=user, role=role,
+                                                 vuln_id=job.get("vuln_id", ""), **wf_kwargs)
         else:
-            outcome = workflows.run_assessment(ENGINE, QUEUE, user=user, role=role,
-                                               host=job["host"], port=job["port"])
+            outcome = workflows.run_assessment(tenant.engine, tenant.queue, user=user, role=role,
+                                               host=job["host"], port=job["port"], **wf_kwargs)
         steps = outcome["steps"]
         last = steps[-1] if steps else {}
         return {
@@ -405,6 +439,9 @@ class APIHandler(BaseHTTPRequestHandler):
         # ---------------------------------------------------------
 
         if self.path == "/tool-request":
+            tenant = self._tenant()
+            if tenant is None:
+                return
             try:
                 if USERS.enabled():
                     data = {**data, "user": self._session()[0], "role": self._session()[1]}
@@ -421,9 +458,12 @@ class APIHandler(BaseHTTPRequestHandler):
 
             result = handle_request(
                 request=request,
-                engine=ENGINE,
-                queue=QUEUE,
+                engine=tenant.engine,
+                queue=tenant.queue,
                 request_id=data.get("request_id"),
+                artifact_store=tenant.artifact_store,
+                audit=tenant.audit,
+                approved_changes_dir=str(tenant.approved_changes_dir),
             )
 
             self._send_json(200, result)
@@ -434,6 +474,9 @@ class APIHandler(BaseHTTPRequestHandler):
         # ---------------------------------------------------------
 
         if self.path == "/chat":
+            tenant = self._tenant()
+            if tenant is None:
+                return
             try:
                 if USERS.enabled():
                     data = {**data, "user": self._session()[0], "role": self._session()[1]}
@@ -448,14 +491,19 @@ class APIHandler(BaseHTTPRequestHandler):
 
             result = {"message": reply.message, "provider": reply.provider}
             if reply.workflow is not None:
-                result.update(self._run_workflow(user, role, reply.workflow))
+                result.update(self._run_workflow(tenant, user, role, reply.workflow))
             elif reply.proposal is not None:
                 request = ToolRequest(user=user, role=role, **reply.proposal)
-                result.update(handle_request(request, ENGINE, QUEUE))
+                result.update(handle_request(request, tenant.engine, tenant.queue,
+                                             artifact_store=tenant.artifact_store, audit=tenant.audit,
+                                             approved_changes_dir=str(tenant.approved_changes_dir)))
             self._send_json(200, result)
             return
 
         if self.path in ("/assess", "/verify"):
+            tenant = self._tenant()
+            if tenant is None:
+                return
             try:
                 user, role = self._identity(data)
                 if not (isinstance(user, str) and user.strip() and isinstance(role, str) and role.strip()):
@@ -470,7 +518,7 @@ class APIHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
                 return
-            self._send_json(200, self._run_workflow(user, role, job))
+            self._send_json(200, self._run_workflow(tenant, user, role, job))
             return
 
         # ---------------------------------------------------------
@@ -506,6 +554,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
 
             approver_user, approver_role = authenticated
+            tenant = self._tenant()
+            if tenant is None:
+                return
 
             from router import approve_request
 
@@ -513,8 +564,11 @@ class APIHandler(BaseHTTPRequestHandler):
                 request_id=request_id,
                 approver_user=approver_user,
                 approver_role=approver_role,
-                engine=ENGINE,
-                queue=QUEUE,
+                engine=tenant.engine,
+                queue=tenant.queue,
+                artifact_store=tenant.artifact_store,
+                audit=tenant.audit,
+                approved_changes_dir=str(tenant.approved_changes_dir),
             )
 
             self._send_json(200, result)
@@ -552,6 +606,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
 
             approver_user, approver_role = authenticated
+            tenant = self._tenant()
+            if tenant is None:
+                return
 
             from router import deny_request
 
@@ -559,8 +616,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 request_id=request_id,
                 approver_user=approver_user,
                 approver_role=approver_role,
-                engine=ENGINE,
-                queue=QUEUE,
+                engine=tenant.engine,
+                queue=tenant.queue,
+                audit=tenant.audit,
             )
 
             self._send_json(200, result)
@@ -590,32 +648,38 @@ class APIHandler(BaseHTTPRequestHandler):
             session = self._session()
             self._send_json(200, {"login_required": USERS.enabled(),
                                   "user": session[0] if session else None,
-                                  "role": session[1] if session else None})
+                                  "role": session[1] if session else None,
+                                  "tenant": USERS.tenant_of(session[0]) if session else None})
             return
 
         if path in ("/evidence", "/artifacts", "/pending", "/summary", "/audit-log") or path.startswith(("/artifacts/", "/reports/")):
             if self._need_login():
                 return
 
+        if path in ("/audit-log", "/summary", "/evidence", "/artifacts", "/pending") or path.startswith(("/artifacts/", "/reports/")):
+            tenant = self._tenant()
+            if tenant is None:
+                return
+
         if path == "/audit-log":
-            self._send_json(200, {"entries": self._audit_tail()})
+            self._send_json(200, {"entries": self._audit_tail(tenant)})
             return
 
         if path == "/summary":
-            self._send_json(200, self._summary())
+            self._send_json(200, self._summary(tenant))
             return
 
         if path == "/evidence":
-            self._send_json(200, {"files": self._evidence_files()})
+            self._send_json(200, {"files": self._evidence_files(tenant)})
             return
 
         if path == "/artifacts":
-            self._send_json(200, {"results": router_module.ARTIFACT_STORE.list(limit=50)})
+            self._send_json(200, {"results": tenant.artifact_store.list(limit=50)})
             return
 
         if path.startswith("/artifacts/"):
             try:
-                record = router_module.ARTIFACT_STORE.get(path[len("/artifacts/"):])
+                record = tenant.artifact_store.get(path[len("/artifacts/"):])
             except ArtifactError as exc:
                 self._send_json(404, {"error": str(exc)})
                 return
@@ -628,7 +692,7 @@ class APIHandler(BaseHTTPRequestHandler):
             name = path[len("/reports/"):]
             artifact_id, _, ext = name.rpartition(".")
             try:
-                record = router_module.ARTIFACT_STORE.get(artifact_id)
+                record = tenant.artifact_store.get(artifact_id)
                 if record["tool"] != "report" or ext not in ("html", "md"):
                     raise ArtifactError("No report with that id")
             except ArtifactError as exc:
@@ -655,7 +719,7 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send_json(
                 200,
                 {
-                    "requests": list(QUEUE.pending().keys()),
+                    "requests": list(tenant.queue.pending().keys()),
                 },
             )
             return

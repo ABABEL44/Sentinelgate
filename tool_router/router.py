@@ -23,6 +23,7 @@ from tool_router.adapters import (dir_enum_adapter, nikto_adapter, nmap_adapter,
                                   tls_check_adapter, web_check_adapter)
 from analysis import dir_findings, nikto_findings, tls_findings, web_findings
 from tool_router import native
+from tool_router.artifacts import ArtifactStore
 from tool_router.artifacts import STORE as ARTIFACT_STORE
 from tool_router.attestation import DockerSandboxAttestor, SandboxAttestationError
 from tool_router.sanitizer import sanitize_tool_output
@@ -106,17 +107,21 @@ class ApprovalQueue:
 
 
 def _audit(event: str, request_id: str, request: ToolRequest, decision: str,
-           result: str, policy_version: int | None, **extra: object) -> None:
-    AUDIT.append({
+           result: str, policy_version: int | None, audit: AuditLogger | None = None,
+           **extra: object) -> None:
+    audit = audit if audit is not None else AUDIT
+    audit.append({
         "event": event, "request_id": request_id, "user": request.user,
         "role": request.role, "tool": request.tool, "decision": decision,
         "result": result, "policy_version": policy_version, **extra,
     })
 
 
-def _save(request: ToolRequest, target: dict, summary: str, data: dict) -> None:
+def _save(request: ToolRequest, target: dict, summary: str, data: dict,
+          store: ArtifactStore | None = None) -> None:
+    store = store if store is not None else ARTIFACT_STORE
     ctx = _CTX.get() or {}
-    record = ARTIFACT_STORE.save(
+    record = store.save(
         tool=request.tool, user=request.user, role=request.role,
         request_id=ctx.get("request_id", ""), target=target, summary=summary, data=data)
     ctx["artifact_id"] = record["id"]
@@ -126,10 +131,13 @@ def _execute(request: ToolRequest) -> str:
     """Execute an authorized request. Sandbox tools need runtime attestation;
     native analysis tools run in-process on files/results the policy approved."""
     ctx = _CTX.get() or {}
+    store: ArtifactStore = ctx.get("artifact_store", ARTIFACT_STORE)
+    audit: AuditLogger = ctx.get("audit", AUDIT)
     if request.tool in native.NATIVE_TOOLS:
         try:
-            result = native.run(request, ctx["engine"], ARTIFACT_STORE, {**ctx, "audit": AUDIT})
-            _save(request, result.target, result.summary, result.data)
+            native_ctx = {**ctx, "audit": audit}
+            result = native.run(request, ctx["engine"], store, native_ctx)
+            _save(request, result.target, result.summary, result.data, store=store)
             return sanitize_tool_output(result.text)
         except native.NativeError as exc:
             return f"ERROR: {exc}"
@@ -148,7 +156,7 @@ def _execute(request: ToolRequest) -> str:
         raw = adapter(request)
         if request.tool in NETWORK_RESULT_TOOLS and not raw.startswith("ERROR:"):
             try:
-                return _save_network_result(request, raw)
+                return _save_network_result(request, raw, store=store)
             except Exception as exc:  # saving is best effort for scans
                 return sanitize_tool_output(raw) + f"\n(note: result could not be saved: {exc})"
         return sanitize_tool_output(raw)
@@ -156,8 +164,9 @@ def _execute(request: ToolRequest) -> str:
         return f"ERROR: adapter execution failed: {exc}"
 
 
-def _save_network_result(request: ToolRequest, raw: str) -> str:
+def _save_network_result(request: ToolRequest, raw: str, store: ArtifactStore | None = None) -> str:
     """Parse, save and summarise the output of a network/web scanning tool."""
+    store = store if store is not None else ARTIFACT_STORE
     target = {"host": request.target_host, "port": request.target_port}
     label = f"{request.target_host}:{request.target_port}"
 
@@ -191,22 +200,25 @@ def _save_network_result(request: ToolRequest, raw: str) -> str:
         summary = f"TLS check of {label}"
 
     else:
-        _save(request, target, f"Nmap scan of {label}", {"scanner": "nmap", "output": raw[:MAX_SAVED_SCAN_CHARS]})
+        _save(request, target, f"Nmap scan of {label}", {"scanner": "nmap", "output": raw[:MAX_SAVED_SCAN_CHARS]},
+              store=store)
         return sanitize_tool_output(raw)
 
-    _save(request, target, summary, data)
+    _save(request, target, summary, data, store=store)
     return sanitize_tool_output(
         f"{summary}: {len(data['findings'])} finding(s).\n"
         + "\n".join(f"  [{f['severity'].upper()}] {f['id']} {f['title']}" for f in data["findings"][:8]))
 
 
-def _derived_scope_problem(request: ToolRequest, engine: PolicyEngine) -> str | None:
+def _derived_scope_problem(request: ToolRequest, engine: PolicyEngine,
+                           store: ArtifactStore | None = None) -> str | None:
     """Derived tools work on saved scans; the scan's target must still be in scope."""
+    store = store if store is not None else ARTIFACT_STORE
     if request.tool not in native.NATIVE_TOOLS:
         return None
     for artifact_id in request.params.get("artifact_ids", []) or []:
         try:
-            record = ARTIFACT_STORE.get(artifact_id)
+            record = store.get(artifact_id)
         except Exception as exc:
             return f"Result {str(artifact_id)[:8]} cannot be used: {exc}"
         target = record.get("target") or {}
@@ -218,8 +230,18 @@ def _derived_scope_problem(request: ToolRequest, engine: PolicyEngine) -> str | 
 
 
 def handle_request(request: ToolRequest, engine: PolicyEngine, queue: ApprovalQueue,
-                   request_id: str | None = None) -> dict:
-    """Evaluate a request and either deny it, queue it, or execute it."""
+                   request_id: str | None = None, artifact_store: ArtifactStore | None = None,
+                   audit: AuditLogger | None = None, approved_changes_dir: str | None = None) -> dict:
+    """Evaluate a request and either deny it, queue it, or execute it.
+
+    ``artifact_store``/``audit`` default to this module's single shared
+    instances (the original, single-tenant behavior this project has always
+    had) but a caller serving more than one organization passes each
+    organization's own instances here, so one organization's saved scans,
+    findings and audit history are never reachable through another's.
+    """
+    artifact_store = artifact_store if artifact_store is not None else ARTIFACT_STORE
+    audit = audit if audit is not None else AUDIT
     request_id = request_id or str(uuid.uuid4())
     if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128:
         raise ValueError("request_id must be a non-empty string of at most 128 characters")
@@ -227,7 +249,7 @@ def handle_request(request: ToolRequest, engine: PolicyEngine, queue: ApprovalQu
     decision = engine.evaluate(request)
     result = {**decision.to_log_row(), "request_id": request_id, "output": None}
     _audit("policy_decision", request_id, request, decision.verdict.value,
-           decision.reason, decision.policy_version)
+           decision.reason, decision.policy_version, audit=audit)
 
     if decision.verdict == Verdict.DENY:
         return result
@@ -238,19 +260,20 @@ def handle_request(request: ToolRequest, engine: PolicyEngine, queue: ApprovalQu
             return {**result, "decision": "error", "reason": str(exc)}
         return {**result, "approval_required": True}
 
-    problem = _derived_scope_problem(request, engine)
+    problem = _derived_scope_problem(request, engine, store=artifact_store)
     if problem:
-        _audit("tool_execution", request_id, request, "denied", problem, decision.policy_version)
+        _audit("tool_execution", request_id, request, "denied", problem, decision.policy_version, audit=audit)
         return {**result, "decision": "deny", "verdict": "deny", "reason": problem}
 
-    token = _CTX.set({"engine": engine, "request_id": request_id})
+    token = _CTX.set({"engine": engine, "request_id": request_id, "artifact_store": artifact_store,
+                      "audit": audit, "approved_changes_dir": approved_changes_dir})
     try:
         output = _execute(request)
         artifact_id = (_CTX.get() or {}).get("artifact_id")
     finally:
         _CTX.reset(token)
     _audit("tool_execution", request_id, request, "executed", output,
-           decision.policy_version, artifact_id=artifact_id)
+           decision.policy_version, audit=audit, artifact_id=artifact_id)
     return {**result, "output": output, "artifact_id": artifact_id}
 
 
@@ -271,7 +294,11 @@ def _is_expired(pending: PendingRequest, engine: PolicyEngine) -> bool:
 
 
 def approve_request(request_id: str, approver_user: str, approver_role: str,
-                    engine: PolicyEngine, queue: ApprovalQueue) -> dict:
+                    engine: PolicyEngine, queue: ApprovalQueue,
+                    artifact_store: ArtifactStore | None = None, audit: AuditLogger | None = None,
+                    approved_changes_dir: str | None = None) -> dict:
+    artifact_store = artifact_store if artifact_store is not None else ARTIFACT_STORE
+    audit = audit if audit is not None else AUDIT
     pending = queue.get(request_id)
     if pending is None:
         return {"request_id": request_id, "decision": "error", "reason": "No pending request with that ID"}
@@ -283,12 +310,13 @@ def approve_request(request_id: str, approver_user: str, approver_role: str,
     if approver_user == request.user and os.environ.get("ALLOW_SELF_APPROVAL") != "1":
         reason = "Approvers cannot approve their own requests"
         _audit("approval_refused", request_id, request, "denied", reason, engine.policy.get("policy_version"),
-               approver=approver_user)
+               audit=audit, approver=approver_user)
         return {"request_id": request_id, "decision": "denied", "reason": reason}
     if _is_expired(pending, engine):
         queue.remove(request_id)
         reason = "Approval request expired before it was approved"
-        _audit("approval_expired", request_id, request, "expired", reason, engine.policy.get("policy_version"))
+        _audit("approval_expired", request_id, request, "expired", reason, engine.policy.get("policy_version"),
+               audit=audit)
         return {"request_id": request_id, "decision": "expired", "reason": reason}
 
     # Re-check the original request immediately before executing it.
@@ -296,23 +324,27 @@ def approve_request(request_id: str, approver_user: str, approver_role: str,
     if decision.verdict != Verdict.ALLOW_PENDING_APPROVAL:
         queue.remove(request_id)
         reason = "Policy changed or request is no longer eligible for approval"
-        _audit("approval_invalidated", request_id, request, "approval_invalidated", reason, decision.policy_version)
+        _audit("approval_invalidated", request_id, request, "approval_invalidated", reason, decision.policy_version,
+               audit=audit)
         return {**decision.to_log_row(), "request_id": request_id, "decision": "approval_invalidated", "reason": reason, "output": None}
 
     queue.remove(request_id)
-    problem = _derived_scope_problem(request, engine)
+    problem = _derived_scope_problem(request, engine, store=artifact_store)
     if problem:
-        _audit("approval_invalidated", request_id, request, "approval_invalidated", problem, decision.policy_version)
+        _audit("approval_invalidated", request_id, request, "approval_invalidated", problem, decision.policy_version,
+               audit=audit)
         return {**decision.to_log_row(), "request_id": request_id, "decision": "approval_invalidated",
                 "reason": problem, "output": None}
-    token = _CTX.set({"engine": engine, "request_id": request_id, "approver": approver_user})
+    token = _CTX.set({"engine": engine, "request_id": request_id, "approver": approver_user,
+                      "artifact_store": artifact_store, "audit": audit,
+                      "approved_changes_dir": approved_changes_dir})
     try:
         output = _execute(request)
         artifact_id = (_CTX.get() or {}).get("artifact_id")
     finally:
         _CTX.reset(token)
     _audit("approval_execution", request_id, request, "approved_and_executed", output,
-           decision.policy_version, approver=approver_user, approval_role=approver_role,
+           decision.policy_version, audit=audit, approver=approver_user, approval_role=approver_role,
            artifact_id=artifact_id)
     return {**decision.to_log_row(), "request_id": request_id, "decision": "approved_and_executed",
             "approver": approver_user, "approval_role": approver_role, "output": output,
@@ -320,7 +352,8 @@ def approve_request(request_id: str, approver_user: str, approver_role: str,
 
 
 def deny_request(request_id: str, approver_user: str, approver_role: str,
-                 engine: PolicyEngine, queue: ApprovalQueue) -> dict:
+                 engine: PolicyEngine, queue: ApprovalQueue, audit: AuditLogger | None = None) -> dict:
+    audit = audit if audit is not None else AUDIT
     pending = queue.get(request_id)
     if pending is None:
         return {"request_id": request_id, "decision": "error", "reason": "No pending request with that ID"}
@@ -330,7 +363,7 @@ def deny_request(request_id: str, approver_user: str, approver_role: str,
     queue.remove(request_id)
     reason = "Request denied by authorized approver"
     _audit("approval_denial", request_id, pending.request, "denied", reason,
-           engine.policy.get("policy_version"), approver=approver_user, approval_role=approver_role)
+           engine.policy.get("policy_version"), audit=audit, approver=approver_user, approval_role=approver_role)
     return {"request_id": request_id, "decision": "denied", "approver": approver_user,
             "approval_role": approver_role, "reason": reason}
 

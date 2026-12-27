@@ -180,7 +180,8 @@ def run(request, engine, store: ArtifactStore, ctx: dict[str, Any]) -> NativeRes
         plan = records[0]["data"]["plan"]
         script = remediation.render_script(plan, approved_by=ctx.get("approver", "unknown"),
                                            approval_id=ctx.get("request_id", "unknown"))
-        out_dir = Path(os.environ.get("APPROVED_CHANGES_DIR") or ROOT / "approved_changes")
+        out_dir = Path(ctx.get("approved_changes_dir") or os.environ.get("APPROVED_CHANGES_DIR")
+                       or ROOT / "approved_changes")
         out_dir.mkdir(parents=True, exist_ok=True)
         safe_id = "".join(c for c in ctx.get("request_id", "x") if c.isalnum() or c in "-_")[:64] or "x"
         path = out_dir / f"{safe_id}.sh"
