@@ -70,9 +70,9 @@ class DeterministicProvider:
                              "The policy engine must authorize it first.",
                              {"tool": "web_check", "target_host": intent.target,
                               "target_port": intent.ports[0], "flags": []})
-        if intent.action in ("nikto", "dir_enum", "tls_check"):
+        if intent.action in ("nikto", "dir_enum", "tls_check", "gobuster"):
             labels = {"nikto": "a Nikto web scan", "dir_enum": "a directory/content scan",
-                      "tls_check": "a TLS/SSL check"}
+                      "tls_check": "a TLS/SSL check", "gobuster": "a gobuster directory scan"}
             if intent.target is None or not intent.ports:
                 return ChatReply(f"Please include one target and one port, for example: "
                                  f"'{intent.action.replace('_', ' ')} 10.50.0.12 port 8080'.")

@@ -73,7 +73,8 @@ def test_web_check_through_router_and_assessment(env, monkeypatch):  # noqa: F81
     assert call(engine, queue, "analyst", "web_check", host="8.8.8.8", port=80)["decision"] == "deny"
     result = workflows.run_assessment(engine, queue, user="u", role="analyst", host="10.50.0.12", port=8080)
     assert [s["step"] for s in result["steps"]] == ["scan", "vulnerability assessment", "web check",
-                                                    "directory scan", "nikto scan", "remediation plan", "report"]
+                                                    "directory scan", "nikto scan", "gobuster scan",
+                                                    "remediation plan", "report"]
     report_md = store.get(result["report_id"])["data"]["markdown"]
     assert "Web hardening" in report_md
     assert "Admin login page" in report_md and ".git/HEAD" in report_md

@@ -172,6 +172,14 @@ tools:
     allowed_flags: []
     risk_tier: low
 
+  gobuster:                # content discovery using the real gobuster binary
+    enabled: true
+    binary: "python3"     # runs sandbox/gobuster_adapter.py, which calls the gobuster
+                            # binary with a fixed, built-in wordlist — never a
+                            # caller-supplied one
+    allowed_flags: []
+    risk_tier: medium      # sends many requests, same tier as nikto/dir_enum
+
   sqlmap:
     enabled: false       # planned: no adapter is written yet
     binary: "/usr/bin/sqlmap"

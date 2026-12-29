@@ -2,21 +2,23 @@
 # Dockerfile.toolrunner
 # =============================================================================
 # This container is what the Tool Router actually shells out into. It has
-# Nmap installed and nothing else privileged. It sits on the same isolated
-# docker network as the target container and has NO route to the internet
-# or to the host's real network — see docker-compose.sandbox.yml.
+# Nmap, Nikto and gobuster installed and nothing else privileged. It sits on
+# the same isolated docker network as the target container and has NO route
+# to the internet or to the host's real network — see
+# docker-compose.sandbox.yml.
 # =============================================================================
 FROM python:3.11-slim
 
 # nikto lives in Debian's non-free component, which is not enabled by
 # default — add it (alongside the existing deb822 sources) before installing.
-# libcap2-bin provides setcap, used below so nmap's raw-socket scan (-sS,
-# nmap_aggressive only — see policy.yaml) keeps working once this container
-# stops running as root.
+# gobuster itself is in main, so it doesn't need this, but it's pulled in by
+# the same apt-get install line below. libcap2-bin provides setcap, used
+# below so nmap's raw-socket scan (-sS, nmap_aggressive only — see
+# policy.yaml) keeps working once this container stops running as root.
 RUN echo "deb http://deb.debian.org/debian $(. /etc/os-release && echo "$VERSION_CODENAME") main contrib non-free non-free-firmware" \
         > /etc/apt/sources.list.d/non-free.list && \
     apt-get update && \
-    apt-get install -y --no-install-recommends nmap nikto libcap2-bin && \
+    apt-get install -y --no-install-recommends nmap nikto gobuster libcap2-bin && \
     setcap cap_net_raw,cap_net_admin+eip /usr/bin/nmap && \
     rm -rf /var/lib/apt/lists/*
 
@@ -31,6 +33,8 @@ COPY web_check.py /app/web_check.py
 COPY nikto_adapter.py /app/nikto_adapter.py
 COPY dir_enum.py /app/dir_enum.py
 COPY tls_check.py /app/tls_check.py
+COPY gobuster_adapter.py /app/gobuster_adapter.py
+COPY wordlists/common.txt /app/wordlists/common.txt
 
 # Run as a dedicated, unprivileged user rather than root. The file
 # capability set with setcap above still lets nmap -sS open raw sockets;

@@ -63,3 +63,23 @@ def test_explicit_flags_are_still_recognised():
     )
 
     assert result.flags == ["-sV", "-sC"]
+
+
+def test_gobuster_keyword_maps_to_the_gobuster_tool_not_dir_enum():
+    result = IntentParser().parse(
+        "gobuster scan 10.50.0.12 port 8080"
+    )
+
+    assert result.action == "gobuster"
+    assert result.tool == "gobuster"
+    assert result.target == "10.50.0.12"
+    assert result.ports == [8080]
+
+
+def test_directory_wording_without_gobuster_still_maps_to_dir_enum():
+    result = IntentParser().parse(
+        "scan directories on 10.50.0.12 port 8080"
+    )
+
+    assert result.action == "dir_enum"
+    assert result.tool == "dir_enum"
