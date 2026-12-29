@@ -19,9 +19,9 @@ for path in (ROOT, ROOT / "policy"):
 
 from audit.audit_log import AuditLogger
 from policy_engine import PolicyEngine, ToolRequest, Verdict
-from tool_router.adapters import (dir_enum_adapter, nikto_adapter, nmap_adapter,
-                                  tls_check_adapter, web_check_adapter)
-from analysis import dir_findings, nikto_findings, tls_findings, web_findings
+from tool_router.adapters import (dir_enum_adapter, gobuster_adapter, nikto_adapter,
+                                  nmap_adapter, tls_check_adapter, web_check_adapter)
+from analysis import dir_findings, gobuster_findings, nikto_findings, tls_findings, web_findings
 from tool_router import native
 from tool_router.artifacts import ArtifactStore
 from tool_router.artifacts import STORE as ARTIFACT_STORE
@@ -30,14 +30,15 @@ from tool_router.sanitizer import sanitize_tool_output
 
 ADAPTERS = {"nmap": nmap_adapter.execute, "nmap_aggressive": nmap_adapter.execute,
             "web_check": web_check_adapter.execute, "nikto": nikto_adapter.execute,
-            "dir_enum": dir_enum_adapter.execute, "tls_check": tls_check_adapter.execute}
+            "dir_enum": dir_enum_adapter.execute, "tls_check": tls_check_adapter.execute,
+            "gobuster": gobuster_adapter.execute}
 AUDIT = AuditLogger()
 
 # Per-call context (engine, approver, id of the result that was saved). A
 # ContextVar keeps ``_execute(request)`` a one-argument function.
 _CTX: contextvars.ContextVar[dict | None] = contextvars.ContextVar("router_ctx", default=None)
 SCAN_TOOLS = native.SCAN_TOOLS
-NETWORK_RESULT_TOOLS = native.SCAN_TOOLS + ("web_check", "nikto", "dir_enum", "tls_check")
+NETWORK_RESULT_TOOLS = native.SCAN_TOOLS + ("web_check", "nikto", "dir_enum", "tls_check", "gobuster")
 MAX_SAVED_SCAN_CHARS = 200_000
 
 
@@ -198,6 +199,12 @@ def _save_network_result(request: ToolRequest, raw: str, store: ArtifactStore | 
         data = {"scanner": "tls_check", "output": raw[:MAX_SAVED_SCAN_CHARS],
                 "findings": tls_findings.findings_from_tls(parsed)}
         summary = f"TLS check of {label}"
+
+    elif request.tool == "gobuster":
+        parsed = gobuster_findings.findings_from_gobuster(raw, target=label)
+        data = {"scanner": "gobuster", "output": raw[:MAX_SAVED_SCAN_CHARS],
+                "findings": parsed["findings"]}
+        summary = f"Gobuster scan of {label}"
 
     else:
         _save(request, target, f"Nmap scan of {label}", {"scanner": "nmap", "output": raw[:MAX_SAVED_SCAN_CHARS]},

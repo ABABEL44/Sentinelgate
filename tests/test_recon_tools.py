@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from analysis import dir_findings, nikto_findings, tls_findings
+from analysis import dir_findings, gobuster_findings, nikto_findings, tls_findings
 from tests.test_workflows import call, env  # noqa: F401
 from tool_router import router
 
@@ -154,6 +154,52 @@ def test_json_loads_or_none_is_defensive():
 
 
 # ---------------------------------------------------------------------------
+# gobuster: output parsing + shared severity classification with dir_enum
+# ---------------------------------------------------------------------------
+
+def test_gobuster_parses_result_lines_redirects_and_skips_banner():
+    raw = (
+        "===============================================================\n"
+        "Gobuster v3.5\n"
+        "===============================================================\n"
+        "/admin                (Status: 200) [Size: 1234]\n"
+        "/images               (Status: 301) [Size: 169] [--> /images/]\n"
+        "/.git/HEAD            (Status: 200) [Size: 23]\n"
+        "Progress: 112 / 112 (100.00%)\n"
+        "===============================================================\n"
+        "Finished\n"
+        "===============================================================\n"
+    )
+    results = gobuster_findings.parse(raw)
+    by_path = {r["path"]: r for r in results}
+    assert len(results) == 3
+    assert by_path["/admin"] == {"path": "/admin", "status": 200, "size": 1234, "redirect": None}
+    assert by_path["/images"]["redirect"] == "/images/"
+    assert by_path["/.git/HEAD"]["status"] == 200
+
+
+def test_gobuster_findings_share_severity_rules_with_dir_enum():
+    raw = (
+        "/.git/HEAD            (Status: 200) [Size: 23]\n"
+        "/backup.sql           (Status: 200) [Size: 99]\n"
+        "/console              (Status: 401) [Size: 0]\n"
+        "/nothere              (Status: 404) [Size: 0]\n"
+    )
+    result = gobuster_findings.findings_from_gobuster(raw, target="10.50.0.12:8080")
+    by_target = {f["target"]: f for f in result["findings"]}
+    assert by_target["10.50.0.12:8080/.git/HEAD"]["severity"] == "high"
+    assert by_target["10.50.0.12:8080/backup.sql"]["severity"] == "medium"
+    assert by_target["10.50.0.12:8080/console"]["severity"] == "low"
+    assert len(result["findings"]) == 3  # the 404 is excluded, same as dir_enum
+
+
+def test_gobuster_empty_and_garbage_input_does_not_crash():
+    assert gobuster_findings.parse("") == []
+    assert gobuster_findings.parse("not a gobuster line\n\x00garbage\n") == []
+    assert gobuster_findings.findings_from_gobuster("garbage only", target="t")["findings"] == []
+
+
+# ---------------------------------------------------------------------------
 # TLS/SSL check: real sandbox script against a local TLS server
 # ---------------------------------------------------------------------------
 
@@ -234,9 +280,24 @@ def test_tls_findings_expired_and_legacy_protocol():
 
 def test_new_tools_are_enabled_and_scope_checked(env):  # noqa: F811
     engine, queue, store, scan, tmp = env
-    for tool in ("nikto", "dir_enum", "tls_check"):
+    for tool in ("nikto", "dir_enum", "tls_check", "gobuster"):
         out = call(engine, queue, "analyst", tool, host="8.8.8.8", port=80)
         assert out["decision"] == "deny", tool
+
+
+def test_gobuster_result_saves_and_feeds_remediation(env, monkeypatch):  # noqa: F811
+    engine, queue, store, scan, tmp = env
+    monkeypatch.setitem(router.ADAPTERS, "gobuster",
+                        lambda request: "/admin                (Status: 200) [Size: 1234]\n")
+    out = call(engine, queue, "analyst", "gobuster", host="10.50.0.12", port=8080)
+    assert out["decision"] == "allow" and out["artifact_id"] and "finding(s)" in out["output"]
+    plan = call(engine, queue, "analyst", "remediation_plan", params={"artifact_ids": [out["artifact_id"]]})
+    assert plan["artifact_id"]
+    report = call(engine, queue, "analyst", "report",
+                 params={"artifact_ids": [out["artifact_id"], plan["artifact_id"]]})
+    assert report["decision"] == "allow"
+    markdown = store.get(report["artifact_id"])["data"]["markdown"]
+    assert "/admin" in markdown
 
 
 def test_nikto_and_dir_enum_results_save_and_feed_remediation(env, monkeypatch):  # noqa: F811

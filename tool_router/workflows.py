@@ -65,7 +65,7 @@ def run_assessment(engine: PolicyEngine, queue: router.ApprovalQueue, *, user: s
     if not vuln:
         return {"ok": False, "stopped_at": "vulnerability assessment", "reason": steps[-1]["reason"] or steps[-1]["output"], "steps": steps}
     evidence_ids = [vuln["artifact_id"]]
-    if port != 443:  # web_check, nikto and dir_enum speak plain HTTP only
+    if port != 443:  # web_check, nikto, dir_enum and gobuster speak plain HTTP only
         web = go("web check", tool="web_check", host=host, port=port)
         if web:
             evidence_ids.append(web["artifact_id"])
@@ -75,6 +75,9 @@ def run_assessment(engine: PolicyEngine, queue: router.ApprovalQueue, *, user: s
         nikto = go("nikto scan", tool="nikto", host=host, port=port)
         if nikto:
             evidence_ids.append(nikto["artifact_id"])
+        gobuster = go("gobuster scan", tool="gobuster", host=host, port=port)
+        if gobuster:
+            evidence_ids.append(gobuster["artifact_id"])
     else:  # :443 — check the certificate and legacy protocol support instead
         tls = go("TLS check", tool="tls_check", host=host, port=port)
         if tls:
