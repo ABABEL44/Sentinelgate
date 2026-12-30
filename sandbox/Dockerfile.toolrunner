@@ -24,8 +24,14 @@ RUN echo "deb http://deb.debian.org/debian $(. /etc/os-release && echo "$VERSION
 
 # cryptography: used by tls_check.py to parse certificates that the ssl
 # module itself won't decode for us while verify_mode is CERT_NONE (needed
-# so an untrusted/self-signed cert doesn't abort the connection).
-RUN pip install --no-cache-dir cryptography
+# so an untrusted/self-signed cert doesn't abort the connection). Pin kept
+# in step with requirements.txt so both images track the same range.
+RUN pip install --no-cache-dir 'cryptography>=44.0,<53'
+
+# The container's root filesystem is mounted read-only (see
+# docker-compose.sandbox.yml); don't let Python try (and silently fail) to
+# write .pyc caches next to the adapter scripts.
+ENV PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
 COPY nmap_adapter.py /app/nmap_adapter.py
