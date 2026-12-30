@@ -36,11 +36,15 @@ class DockerSandboxAttestor:
         # on the tool runner makes attestation fail.
         self.lan_mode = os.environ.get("SANDBOX_LAN_MODE") == "1" if lan_mode is None else lan_mode
 
-    def _attached_networks(self, container: str) -> set[str]:
+    def _inspect_container(self, container: str) -> dict:
         data = self._docker("inspect", container)
         if not isinstance(data, list) or not data or not isinstance(data[0], dict):
             raise SandboxAttestationError(f"Could not inspect container {container}")
-        nets = (data[0].get("NetworkSettings") or {}).get("Networks") or {}
+        return data[0]
+
+    def _attached_networks(self, container: str) -> set[str]:
+        data = self._inspect_container(container)
+        nets = (data.get("NetworkSettings") or {}).get("Networks") or {}
         return set(nets)
 
     def _docker(self, *args: str) -> object:
@@ -133,4 +137,49 @@ class DockerSandboxAttestor:
         if target_nets != {self.expected.network}:
             raise SandboxAttestationError(f"Target must only be on the sandbox network, found {sorted(target_nets)}")
 
+        self._attest_runtime_hardening()
         return self.expected
+
+    # -- container runtime hardening (docker-compose.sandbox.yml's job; this
+    # just refuses to proceed if that configuration was ever weakened) ------
+
+    _ALLOWED_CAPS = {"NET_RAW", "NET_ADMIN"}  # the only ones nmap -sS needs
+    _MAX_PIDS_LIMIT = 256
+
+    @staticmethod
+    def _normalize_caps(names) -> set[str]:
+        # `docker-compose.yml` writes bare names ("NET_RAW"), but `docker
+        # inspect` reports them back with a "CAP_" prefix ("CAP_NET_RAW") —
+        # strip it so both sides compare the same way.
+        return {name.removeprefix("CAP_").upper() for name in names}
+
+    def _attest_runtime_hardening(self) -> None:
+        runner = self._inspect_container(self.expected.toolrunner)
+        config = runner.get("Config") or {}
+        host = runner.get("HostConfig") or {}
+
+        user = config.get("User")
+        if not user or user in ("root", "0", "0:0"):
+            raise SandboxAttestationError(
+                f"Tool runner must not run as root, found User={user!r}")
+
+        if host.get("ReadonlyRootfs") is not True:
+            raise SandboxAttestationError("Tool runner root filesystem must be read-only")
+
+        cap_drop = self._normalize_caps(host.get("CapDrop") or [])
+        if "ALL" not in cap_drop:
+            raise SandboxAttestationError("Tool runner must drop all Linux capabilities")
+
+        cap_add = self._normalize_caps(host.get("CapAdd") or [])
+        if not cap_add <= self._ALLOWED_CAPS:
+            raise SandboxAttestationError(
+                f"Tool runner has unexpected added capabilities: {sorted(cap_add - self._ALLOWED_CAPS)}")
+
+        security_opt = host.get("SecurityOpt") or []
+        if not any("no-new-privileges" in item for item in security_opt):
+            raise SandboxAttestationError("Tool runner must enable no-new-privileges")
+
+        pids_limit = host.get("PidsLimit")
+        if not isinstance(pids_limit, int) or not 0 < pids_limit <= self._MAX_PIDS_LIMIT:
+            raise SandboxAttestationError(
+                f"Tool runner must enforce a PID limit between 1 and {self._MAX_PIDS_LIMIT}, found {pids_limit!r}")

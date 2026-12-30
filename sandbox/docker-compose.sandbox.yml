@@ -49,6 +49,12 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: "512m"
     pids_limit: 200
+    # No tool here is supposed to persist anything: the root filesystem is
+    # read-only, with a small noexec/nosuid tmpfs for whatever scratch space
+    # a scan genuinely needs (e.g. nmap's temporary files).
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
 
 networks:
   sandbox-net:

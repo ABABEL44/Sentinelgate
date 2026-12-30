@@ -79,7 +79,7 @@ sandbox/       Docker sandbox: internal network, disposable target app, Nmap run
 api/           Local HTTP API and chat page (127.0.0.1 only)
 ai/            Deterministic intent parser + optional OpenAI provider (scan proposals only)
 audit/         Hash-chained JSONL audit logger
-tests/         ~160 tests: policy, router, API, analysis, workflows, audit, parser
+tests/         ~260 tests: policy, router, API, analysis, workflows, audit, parser, sandbox attestation
 ```
 
 CLI: `python -m tool_router.workflows assess 10.50.0.12 8080` (needs the sandbox) writes a report to `reports/`.
@@ -227,8 +227,9 @@ Without a key it uses a safe deterministic parser. To use an OpenAI model instea
 - The audit chain stays valid when many requests are logged at once, and tampering is detected.
 - The API is local only, accepts JSON only (blocks cross-site form posts) and rejects foreign `Host` headers (blocks DNS rebinding).
 - Tool output with prompt-injection phrases is filtered before it can reach a model.
-- The toolrunner sandbox container runs as a dedicated non-root user with every Linux capability dropped except the two `nmap -sS` genuinely needs (granted narrowly via a file capability on the `nmap` binary itself, not by running as root), `no-new-privileges` set, and memory/process limits applied.
+- The toolrunner sandbox container runs as a dedicated non-root user with every Linux capability dropped except the two `nmap -sS` genuinely needs (granted narrowly via a file capability on the `nmap` binary itself, not by running as root), a read-only root filesystem (with a small noexec/nosuid `/tmp`), `no-new-privileges` set, and memory/process limits applied. The attestation check that runs immediately before every tool execution now verifies all of this at runtime — if any of it was ever weakened (container rebuilt without `docker-compose.sandbox.yml`'s settings, say), execution is refused rather than silently running in a less-isolated container.
 - Demo-mode approval has no working token until you set one yourself (`APPROVER_TOKEN_LEAD_ANALYST`) — there is no default baked into the source.
+- CI audits declared Python dependencies with `pip-audit` on every push, Dependabot opens weekly update PRs for both Python packages and GitHub Actions, and every Action in the CI workflow is pinned to an immutable commit SHA (not a mutable tag) so a compromised upstream Action can't silently change what CI runs.
 
 ## Roadmap
 
