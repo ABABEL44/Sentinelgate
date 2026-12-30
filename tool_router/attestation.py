@@ -146,6 +146,13 @@ class DockerSandboxAttestor:
     _ALLOWED_CAPS = {"NET_RAW", "NET_ADMIN"}  # the only ones nmap -sS needs
     _MAX_PIDS_LIMIT = 256
 
+    @staticmethod
+    def _normalize_caps(names) -> set[str]:
+        # `docker-compose.yml` writes bare names ("NET_RAW"), but `docker
+        # inspect` reports them back with a "CAP_" prefix ("CAP_NET_RAW") —
+        # strip it so both sides compare the same way.
+        return {name.removeprefix("CAP_").upper() for name in names}
+
     def _attest_runtime_hardening(self) -> None:
         runner = self._inspect_container(self.expected.toolrunner)
         config = runner.get("Config") or {}
@@ -159,11 +166,11 @@ class DockerSandboxAttestor:
         if host.get("ReadonlyRootfs") is not True:
             raise SandboxAttestationError("Tool runner root filesystem must be read-only")
 
-        cap_drop = set(host.get("CapDrop") or [])
-        if "ALL" not in cap_drop and "all" not in cap_drop:
+        cap_drop = self._normalize_caps(host.get("CapDrop") or [])
+        if "ALL" not in cap_drop:
             raise SandboxAttestationError("Tool runner must drop all Linux capabilities")
 
-        cap_add = set(host.get("CapAdd") or [])
+        cap_add = self._normalize_caps(host.get("CapAdd") or [])
         if not cap_add <= self._ALLOWED_CAPS:
             raise SandboxAttestationError(
                 f"Tool runner has unexpected added capabilities: {sorted(cap_add - self._ALLOWED_CAPS)}")

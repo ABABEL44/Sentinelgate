@@ -6,11 +6,15 @@ NET = {"Driver": "bridge", "Internal": True, "IPAM": {"Config": [{"Subnet": "10.
        "Containers": {"a": {"Name": "toolrunner", "IPv4Address": "10.50.0.20/24"},
                       "b": {"Name": "lab-webapp", "IPv4Address": "10.50.0.12/24"}}}
 
-# Matches what docker-compose.sandbox.yml actually configures for toolrunner;
-# tests that only care about networking use this unmodified.
+# Matches what `docker inspect` actually reports for a container started
+# from docker-compose.sandbox.yml's settings — note the "CAP_" prefix Docker
+# adds to CapAdd (but not to the special "ALL" in CapDrop); a CI run against
+# the real sandbox caught this once already when the mock here used the bare
+# compose-file spelling ("NET_RAW") instead. Tests that only care about
+# networking use this unmodified.
 HARDENED_RUNNER = {
     "Config": {"User": "toolrunner"},
-    "HostConfig": {"ReadonlyRootfs": True, "CapDrop": ["ALL"], "CapAdd": ["NET_RAW", "NET_ADMIN"],
+    "HostConfig": {"ReadonlyRootfs": True, "CapDrop": ["ALL"], "CapAdd": ["CAP_NET_RAW", "CAP_NET_ADMIN"],
                    "SecurityOpt": ["no-new-privileges:true"], "PidsLimit": 200},
 }
 
